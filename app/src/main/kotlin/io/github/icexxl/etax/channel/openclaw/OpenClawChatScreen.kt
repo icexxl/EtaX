@@ -1,12 +1,19 @@
 package io.github.icexxl.etax.channel.openclaw
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,12 +51,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,10 +75,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -78,16 +88,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.icexxl.etax.host.EtaXHost.toUi
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.voice.ui.EtaSpeechPhase
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
+import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
+import io.github.mangi.eta.ui.components.SpeechPlaybackHost
+import io.github.mangi.eta.ui.components.SpeechReadAloudButton
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.captureGlassBackdrop
 import io.github.mangi.eta.ui.components.chat.AgentContextUsageButton
+import io.github.mangi.eta.ui.components.chat.AnswerActionButton
 import io.github.mangi.eta.ui.components.chat.BottomFollowDecision
+import io.github.mangi.eta.ui.components.chat.ChatActionIcons
 import io.github.mangi.eta.ui.components.chat.resolveBottomFollowDecision
 import io.github.mangi.eta.ui.components.chat.smoothBottomFollowStep
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
@@ -101,6 +117,7 @@ import io.github.mangi.eta.ui.markdown.StreamingMarkdownState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -108,6 +125,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Add
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -123,7 +141,7 @@ internal fun OpenClawChatScreen(
     modifier: Modifier = Modifier,
     topInset: Dp = 0.dp,
 ) {
-    val state by store.state.collectAsState()
+    val state by store.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uploadScope = rememberCoroutineScope()
     // Separate drafts prevent attachments selected for A being sent to B.
@@ -187,10 +205,12 @@ internal fun OpenClawChatScreen(
     val composerHeight = with(density) { composerHeightPx.toDp() }
     val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
     var keepBottomAnchored by remember { mutableStateOf(true) }
+    var isAtBottom by remember { mutableStateOf(true) }
 
     LaunchedEffect(state.currentSessionKey) {
         previousLastMessageId = null
         keepBottomAnchored = true
+        isAtBottom = true
     }
 
     // 追踪用户手动上滑/回底：上滑查看历史时暂停自动跟底，滑回底部附近后恢复跟底。
@@ -204,6 +224,7 @@ internal fun OpenClawChatScreen(
         }
             .distinctUntilChanged()
             .collect { (dragging, nearBottom) ->
+                isAtBottom = nearBottom
                 if (dragging) {
                     keepBottomAnchored = nearBottom
                 } else if (nearBottom && !keepBottomAnchored) {
@@ -338,7 +359,7 @@ internal fun OpenClawChatScreen(
         }
     }
     val chatBackdrop = rememberGlassBackdrop()
-    val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsState(initial = null)
+    val speechSettings by remember { SpeechSettingsRepository.settingsFlow() }.collectAsStateWithLifecycle(initialValue = null)
     val recognitionEnabled = speechSettings?.recognitionEnabled == true
     val latestPendingAttachment = androidx.compose.runtime.rememberUpdatedState(pendingAttachment)
     val latestSending = androidx.compose.runtime.rememberUpdatedState(state.sending)
@@ -387,7 +408,7 @@ internal fun OpenClawChatScreen(
             }
         },
     )
-    val dictationState by dictation.state.collectAsState()
+    val dictationState by dictation.state.collectAsStateWithLifecycle()
     var holdCancelling by remember { mutableStateOf(false) }
     val isHoldingSpeech =
         dictationState.active && dictationState.holdToTalk &&
@@ -399,6 +420,7 @@ internal fun OpenClawChatScreen(
         dictation.cancel()
     }
 
+    SpeechPlaybackHost {
     Box(modifier = modifier.fillMaxSize().clipToBounds()) {
         LazyColumn(
             state = listState,
@@ -487,6 +509,34 @@ internal fun OpenClawChatScreen(
             }
             item(key = OPENCLAW_BOTTOM_SENTINEL_KEY) {
                 Spacer(Modifier.height(1.dp))
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !keepBottomAnchored && !isAtBottom,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = composerHeight + 12.dp),
+            enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
+            exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
+        ) {
+            GlassIconButton(
+                onClick = {
+                    keepBottomAnchored = true
+                    uploadScope.launch {
+                        val bottomIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                        listState.animateScrollToItem(bottomIndex)
+                    }
+                },
+                backdrop = chatBackdrop,
+                size = 40.dp,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowDownward,
+                    contentDescription = stringResource(R.string.ui_back_to_bottom_32282e),
+                    modifier = Modifier.size(18.dp),
+                    tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                )
             }
         }
 
@@ -814,6 +864,7 @@ internal fun OpenClawChatScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -823,6 +874,7 @@ private fun MediaAttachment(
     configProvider: () -> OpenClawConfig,
 ) {
     val context = LocalContext.current
+    val imagePreviewer = LocalChatImagePreviewer.current
     val scope = rememberCoroutineScope()
     val name = OpenClawMedia.displayName(message.mediaUrl, message.mediaName)
     val isImage = OpenClawMedia.isImage(name)
@@ -884,7 +936,18 @@ private fun MediaAttachment(
             modifier = Modifier
                 .heightIn(max = 220.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable { openFile() },
+                .clickable {
+                    val cached = localFile
+                    if (cached != null && imagePreviewer != null) {
+                        imagePreviewer.open(
+                            images = listOf(cached.absolutePath),
+                            initialIndex = 0,
+                            sourceCornerRadius = 12.dp,
+                        )
+                    } else {
+                        openFile()
+                    }
+                },
         )
         isImage && loading -> Text(
             text = "正在加载图片…",
@@ -1083,8 +1146,48 @@ private fun ChatBubble(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                OpenClawAnswerActions(
+                    messageId = message.id,
+                    text = message.text,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun OpenClawAnswerActions(
+    messageId: String,
+    text: String,
+) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    var copied by remember(messageId) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_800)
+            copied = false
+        }
+    }
+    Row(
+        modifier = Modifier
+            .offset(x = (-6).dp)
+            .padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AnswerActionButton(
+            icon = if (copied) ChatActionIcons.Check else ChatActionIcons.Copy,
+            contentDescription = if (copied) "已复制" else "复制回复",
+            tint = if (copied) MiuixTheme.colorScheme.primary else null,
+            onClick = {
+                val manager = context.getSystemService(ClipboardManager::class.java)
+                manager?.setPrimaryClip(ClipData.newPlainText("openclaw_reply", text))
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                copied = true
+            },
+        )
+        SpeechReadAloudButton(messageId = messageId, text = text)
     }
 }
 

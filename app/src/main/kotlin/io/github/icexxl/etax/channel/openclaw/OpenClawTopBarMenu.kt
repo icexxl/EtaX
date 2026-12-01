@@ -21,14 +21,16 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,12 +49,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.ui.app.LocalGlassPageBackdrop
+import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.TopLayer
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
@@ -89,7 +93,7 @@ internal fun OpenClawTopBarHeader(
     isCurrentRoute: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val state by store.state.collectAsState()
+    val state by store.state.collectAsStateWithLifecycle()
     var showPopup by remember { mutableStateOf(false) }
     var headerAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     LaunchedEffect(isCurrentRoute) {
@@ -278,10 +282,14 @@ internal fun OpenClawTopBarMenu(
     backdrop: Backdrop? = null,
     isCurrentRoute: Boolean = true,
 ) {
-    val state by store.state.collectAsState()
+    val state by store.state.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
     LaunchedEffect(isCurrentRoute) {
-        if (!isCurrentRoute) show = false
+        if (!isCurrentRoute) {
+            show = false
+            showResetConfirm = false
+        }
     }
     val moreAnchor = rememberGlassPopupAnchor()
     val overlayBackdrop = currentGlassOverlayBackdrop() ?: backdrop
@@ -350,6 +358,26 @@ internal fun OpenClawTopBarMenu(
                         store.newSession(state.currentAgentId)
                     },
                 )
+                if (state.currentSessionKey != null) {
+                    GlassPopupItem(
+                        text = if (state.isCompacting) "正在压缩上下文…" else "压缩上下文",
+                        icon = Icons.Rounded.Compress,
+                        enabled = !state.isCompacting && !state.isResetting && !state.isRunActive,
+                        onClick = {
+                            show = false
+                            store.compactSession()
+                        },
+                    )
+                    GlassPopupItem(
+                        text = if (state.isResetting) "正在重置会话…" else "重置当前会话",
+                        icon = Icons.Rounded.Refresh,
+                        enabled = !state.isCompacting && !state.isResetting,
+                        onClick = {
+                            show = false
+                            showResetConfirm = true
+                        },
+                    )
+                }
                 if (state.agents.size > 1) {
                     HorizontalDivider(
                         modifier = Modifier.padding(
@@ -383,6 +411,23 @@ internal fun OpenClawTopBarMenu(
                     onClick = {
                         show = false
                         onOpenSettings()
+                    },
+                )
+            }
+            GlassDialog(
+                show = showResetConfirm,
+                backdrop = overlayBackdrop,
+                title = "重置当前会话？",
+                summary = "将清空当前 OpenClaw 会话的上下文记忆与本地缓存，后续消息会以全新上下文开始。",
+                onDismissRequest = { showResetConfirm = false },
+            ) {
+                DialogActions(
+                    confirmText = "重置",
+                    destructive = true,
+                    onCancel = { showResetConfirm = false },
+                    onConfirm = {
+                        showResetConfirm = false
+                        store.resetSession()
                     },
                 )
             }

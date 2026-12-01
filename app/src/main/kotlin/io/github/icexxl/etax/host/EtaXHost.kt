@@ -1,6 +1,7 @@
 package io.github.icexxl.etax.host
 
 import android.app.Application
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.google.firebase.messaging.FirebaseMessaging
@@ -9,6 +10,7 @@ import io.github.icexxl.etax.channel.openclaw.OpenClawContextUsage
 import io.github.icexxl.etax.channel.openclaw.OpenClawHomeStore
 import io.github.icexxl.etax.channel.openclaw.OpenClawNetworkMonitor
 import io.github.icexxl.etax.channel.openclaw.OpenClawNotifier
+import io.github.icexxl.etax.channel.openclaw.OpenClawReplyReceiver
 import io.github.icexxl.etax.channel.openclaw.OpenClawSettings
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
@@ -34,6 +36,19 @@ internal object EtaXHost {
                 putExtra(MainActivity.EXTRA_OPENCLAW_SESSION, sessionKey)
                 putExtra(MainActivity.EXTRA_OPENCLAW_AGENT, agentId)
             }
+        },
+        replyIntentFactory = { ctx, sessionKey, title ->
+            val replyIntent = Intent(ctx, OpenClawReplyReceiver::class.java).apply {
+                action = OpenClawReplyReceiver.ACTION_DIRECT_REPLY
+                putExtra(OpenClawReplyReceiver.EXTRA_SESSION_KEY, sessionKey)
+                putExtra(OpenClawReplyReceiver.EXTRA_TITLE, title)
+            }
+            PendingIntent.getBroadcast(
+                ctx,
+                sessionKey.hashCode() xor 0x5A3C,
+                replyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
         },
         debugLog = { AndroidAgentLogger.debug(it) },
     )

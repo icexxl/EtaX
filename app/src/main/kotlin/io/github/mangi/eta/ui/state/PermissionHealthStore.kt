@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.icexxl.etax.channel.vscreen.VScreenBackend
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.DeviceLocationProvider
@@ -36,6 +37,9 @@ internal class PermissionHealthStore(
         scope.launch {
             RootAccess.state.collectLatest { refreshPermissionHealth() }
         }
+        scope.launch {
+            VScreenBackend.readiness.collectLatest { refreshPermissionHealth() }
+        }
     }
 
     private var permissionRefreshJob: Job? = null
@@ -55,6 +59,7 @@ private fun buildPermissionHealthState(context: Context): PermissionHealthUiStat
     val appListEnabled = hasAppListAccess(context)
     val accessibilityEnabled = isAgentAccessibilityEnabled(context) || AgentAccessibilityService.isAvailable()
     val rootEnabled = RootAccess.isGranted
+    val vscreenState = VScreenBackend.readiness.value
     val notificationsEnabled = context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
     val locationAccess = DeviceLocationProvider.accessState(context)
     val notificationHistoryEnabled = io.github.mangi.eta.agent.device.AgentNotificationHistoryService.isEnabled(context)
@@ -151,6 +156,29 @@ private fun buildPermissionHealthState(context: Context): PermissionHealthUiStat
                 summary = context.getString(R.string.capability_notifications_summary),
                 status = if (notificationsEnabled) PermissionStatusUi.Available else PermissionStatusUi.Disabled,
                 primaryActionLabel = context.getString(R.string.state_ui_go_to_settings_1f2998),
+            ),
+            PermissionHealthItemUi(
+                id = "vscreen",
+                title = "免 Root 虚拟屏（Stellar）",
+                summary = when (vscreenState) {
+                    VScreenBackend.State.READY -> "Stellar 服务已授权就绪，可免 Root 创建后台副屏"
+                    VScreenBackend.State.NEED_PERMISSION -> "Stellar 运行中，待在 Stellar 中授权 EtaX"
+                    VScreenBackend.State.NOT_RUNNING -> "已安装 Stellar，需先启动 Stellar 服务"
+                    VScreenBackend.State.NOT_INSTALLED -> "可选：安装 Stellar 后无需 Root 即可使用后台副屏"
+                },
+                status = when (vscreenState) {
+                    VScreenBackend.State.READY -> PermissionStatusUi.Available
+                    VScreenBackend.State.NEED_PERMISSION,
+                    VScreenBackend.State.NOT_RUNNING,
+                    -> PermissionStatusUi.Warning
+                    VScreenBackend.State.NOT_INSTALLED -> PermissionStatusUi.Disabled
+                },
+                primaryActionLabel = when (vscreenState) {
+                    VScreenBackend.State.READY -> null
+                    VScreenBackend.State.NEED_PERMISSION -> context.getString(R.string.state_ui_to_authorize_762ec4)
+                    VScreenBackend.State.NOT_RUNNING -> context.getString(R.string.state_ui_to_open_13ec17)
+                    VScreenBackend.State.NOT_INSTALLED -> context.getString(R.string.state_ui_go_to_settings_1f2998)
+                },
             ),
             PermissionHealthItemUi(
                 id = "root",

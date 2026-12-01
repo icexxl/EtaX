@@ -32,7 +32,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            kotlin.srcDir("src/main/kotlin")
+            kotlin.directories.add("src/main/kotlin")
         }
     }
 }

@@ -3,6 +3,8 @@ package io.github.icexxl.etax.channel.openclaw
 import android.content.Context
 import androidx.core.content.edit
 import java.util.UUID
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 
 /**
  * OpenClaw 渠道连接配置。
@@ -38,6 +40,8 @@ class OpenClawSettings(
 ) {
     private val prefs = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val cachePrefs = context.applicationContext
+        .getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
 
     fun load(): OpenClawConfig = OpenClawConfig(
         baseUrl = prefs.getString(KEY_BASE_URL, "").orEmpty(),
@@ -140,19 +144,81 @@ class OpenClawSettings(
         prefs.edit { putBoolean(KEY_BG_SLEEP, enabled) }
     }
 
+    /** 读取某会话最近一次缓存的消息快照，供冷启动与切换会话秒开展示。 */
+    fun loadCachedMessages(sessionKey: String): List<OpenClawMessage> {
+        if (sessionKey.isBlank()) return emptyList()
+        val raw = cachePrefs.getString(cacheKey(sessionKey), null) ?: return emptyList()
+        return runCatching {
+            cacheJson.decodeFromString(ListSerializer(OpenClawMessage.serializer()), raw)
+        }.getOrDefault(emptyList())
+    }
+
+    /** 持久化某会话最近 N 条已完成消息，超出上限的旧会话缓存按 LRU 清理。 */
+    fun saveCachedMessages(sessionKey: String, messages: List<OpenClawMessage>) {
+        if (sessionKey.isBlank()) return
+        val snapshot = messages
+            .asSequence()
+            .filter { !it.streaming && !it.pending && !it.failed }
+            .toList()
+            .takeLast(MAX_CACHED_MESSAGES)
+            .map { it.copy(pending = false, failed = false, streaming = false) }
+        val encoded = runCatching {
+            cacheJson.encodeToString(ListSerializer(OpenClawMessage.serializer()), snapshot)
+        }.getOrNull() ?: return
+        val order = cachePrefs.getString(KEY_CACHE_ORDER, "").orEmpty()
+            .lineSequence()
+            .filter { it.isNotBlank() && it != sessionKey }
+            .toMutableList()
+        order.add(sessionKey)
+        val evicted = if (order.size > MAX_CACHED_SESSIONS) {
+            val dropCount = order.size - MAX_CACHED_SESSIONS
+            val dropped = order.take(dropCount)
+            repeat(dropCount) { order.removeAt(0) }
+            dropped
+        } else {
+            emptyList()
+        }
+        cachePrefs.edit {
+            putString(cacheKey(sessionKey), encoded)
+            evicted.forEach { remove(cacheKey(it)) }
+            putString(KEY_CACHE_ORDER, order.joinToString("\n"))
+        }
+    }
+
+    fun clearCachedMessages(sessionKey: String) {
+        if (sessionKey.isBlank()) return
+        val order = cachePrefs.getString(KEY_CACHE_ORDER, "").orEmpty()
+            .lineSequence()
+            .filter { it.isNotBlank() && it != sessionKey }
+            .joinToString("\n")
+        cachePrefs.edit {
+            remove(cacheKey(sessionKey))
+            putString(KEY_CACHE_ORDER, order)
+        }
+    }
+
+    fun clearAllCachedMessages() {
+        cachePrefs.edit { clear() }
+    }
+
     fun save(config: OpenClawConfig) {
         val previous = load()
+        val connectionChanged = previous.normalizedBaseUrl() != config.normalizedBaseUrl() ||
+            previous.token != config.token
         tokenStore.setToken(config.token)
         prefs.edit {
             putString(KEY_BASE_URL, config.baseUrl.trim())
             putString(KEY_AGENT_ID, config.agentId.trim().ifBlank { "main" })
             putString(KEY_CONVERSATION_ID, config.conversationId.trim().ifBlank { "c_default" })
-            if (previous.normalizedBaseUrl() != config.normalizedBaseUrl() || previous.token != config.token) {
+            if (connectionChanged) {
                 remove(KEY_LAST_SEQ)
                 remove(KEY_LAST_AGENT)
                 remove(KEY_LAST_SESSION)
                 remove(KEY_LAST_SEEN_AT)
             }
+        }
+        if (connectionChanged) {
+            clearAllCachedMessages()
         }
     }
 
@@ -172,8 +238,15 @@ class OpenClawSettings(
         return ""
     }
 
+    private fun cacheKey(sessionKey: String): String = "msg:$sessionKey"
+
     private companion object {
         const val PREFS_NAME = "openclaw_channel"
+        const val CACHE_PREFS_NAME = "openclaw_history_cache"
+        const val KEY_CACHE_ORDER = "_order"
+        const val MAX_CACHED_MESSAGES = 40
+        const val MAX_CACHED_SESSIONS = 12
+        val cacheJson = Json { ignoreUnknownKeys = true }
         const val KEY_BASE_URL = "base_url"
         const val KEY_TOKEN = "token"
         const val KEY_AGENT_ID = "agent_id"

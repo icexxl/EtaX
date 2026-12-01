@@ -92,4 +92,56 @@ class OpenClawSettingsTest {
         a.saveShowArchivedSessions(true)
         assertTrue(OpenClawSettings(context, tokenStore).showArchivedSessions())
     }
+
+    @Test
+    fun `cached messages persist across instances, filter transient items, and clear on connection change`() {
+        val settings = OpenClawSettings(context, tokenStore)
+        settings.save(OpenClawConfig("https://first.example", "one"))
+        val sessionKey = "agent:main:eta:direct:c_cache"
+        val messages = listOf(
+            OpenClawMessage(
+                id = "hist-1",
+                conversationId = sessionKey,
+                role = OpenClawMessage.Role.USER,
+                text = "hello",
+                timestamp = 1_000L,
+            ),
+            OpenClawMessage(
+                id = "hist-2",
+                conversationId = sessionKey,
+                role = OpenClawMessage.Role.ASSISTANT,
+                text = "world",
+                timestamp = 2_000L,
+                reasoning = "thought",
+                tools = listOf(OpenClawToolStep("search", "ok", 1_500L)),
+            ),
+            OpenClawMessage(
+                id = "live",
+                conversationId = sessionKey,
+                role = OpenClawMessage.Role.ASSISTANT,
+                text = "partial",
+                timestamp = 3_000L,
+                streaming = true,
+            ),
+            OpenClawMessage(
+                id = "local-1",
+                conversationId = sessionKey,
+                role = OpenClawMessage.Role.USER,
+                text = "sending",
+                timestamp = 4_000L,
+                pending = true,
+            ),
+        )
+        settings.saveCachedMessages(sessionKey, messages)
+
+        val restored = OpenClawSettings(context, tokenStore).loadCachedMessages(sessionKey)
+        assertEquals(2, restored.size)
+        assertEquals("hist-1", restored[0].id)
+        assertEquals("world", restored[1].text)
+        assertEquals("thought", restored[1].reasoning)
+        assertEquals(1, restored[1].tools.size)
+
+        settings.save(OpenClawConfig("https://second.example", "one"))
+        assertTrue(settings.loadCachedMessages(sessionKey).isEmpty())
+    }
 }

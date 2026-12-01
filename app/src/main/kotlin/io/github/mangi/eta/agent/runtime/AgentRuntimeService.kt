@@ -395,8 +395,41 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 operation = request.operation,
                 eventSink = { event -> sendEventTo(replyTo, event) },
                 resultSink = { result -> sendResultTo(replyTo, result) },
-                beforeTerminalPublish = {
+                beforeTerminalPublish = { result ->
                     runs.finish(request.runId, session)?.releaseIncoming()
+                    val cancelledByUser = session.controller.isCancelled || isStoppedError(result.error)
+                    if (!cancelledByUser &&
+                        !isSilentScheduledRun(request) &&
+                        request.operation == AgentRuntimeWire.OP_CHAT &&
+                        runs.all().isEmpty()
+                    ) {
+                        val handoff = request.handoff
+                        val conversationId = handoff
+                            ?.takeIf { it.source == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
+                            ?.let { AgentUiHandoffPayload.from(it.payload).conversationId }
+                            .orEmpty()
+                        val archive = handoff
+                            ?.takeIf { it.source != AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE }
+                            ?.let { item ->
+                                AgentExternalArchivePayload.from(item.payload)
+                                    ?.conversationKey
+                                    ?.let { item.source to it }
+                            }
+                        val preview = if (result.ok) {
+                            result.content.trim()
+                        } else {
+                            result.error.orEmpty().trim()
+                        }
+                        AgentExecutionService.publishCompletion(
+                            context = this@AgentRuntimeService,
+                            success = result.ok,
+                            preview = preview,
+                            conversationId = conversationId,
+                            archivedSource = archive?.first.orEmpty(),
+                            archivedKey = archive?.second.orEmpty(),
+                            isAppForeground = MainActivity.isInForeground,
+                        )
+                    }
                     AgentExecutionService.release("run:${request.runId}")
                     mainHandler.post {
                         if (!destroyed) {
@@ -1099,6 +1132,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             archivedKey = archive?.second.orEmpty(),
             startedAtEpochMs = targetRun?.startedAtEpochMs ?: 0L,
             suppressLiveUpdate = guiOverlayActive || allActiveRunsSilent,
+            detailText = targetRun?.overlayState?.detailText.orEmpty(),
         )
     }
 

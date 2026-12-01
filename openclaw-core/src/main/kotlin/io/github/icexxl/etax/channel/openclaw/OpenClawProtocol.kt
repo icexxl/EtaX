@@ -62,6 +62,7 @@ data class HealthResponse(
 )
 
 /** 助手执行过程中的单个工具步骤摘要。 */
+@Serializable
 data class OpenClawToolStep(
     val name: String,
     val summary: String = "",
@@ -69,6 +70,7 @@ data class OpenClawToolStep(
 )
 
 /** 本地展示用的消息模型，与线协议解耦。 */
+@Serializable
 data class OpenClawMessage(
     val id: String,
     val conversationId: String,
@@ -87,6 +89,7 @@ data class OpenClawMessage(
     /** 是否为正在生成的实时流式气泡。 */
     val streaming: Boolean = false,
 ) {
+    @Serializable
     enum class Role { USER, ASSISTANT, SYSTEM }
 }
 

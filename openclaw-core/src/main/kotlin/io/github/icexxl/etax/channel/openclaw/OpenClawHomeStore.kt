@@ -189,6 +189,10 @@ class OpenClawHomeStore(
     private var visibleSignature: String? = null
     /** 首轮只对齐游标，避免把历史消息全部弹成通知。 */
     private var primed = false
+    /** 若当前列表由本地缓存秒开预填，记录其 sessionKey；服务端历史返回后无缝替换为权威历史。 */
+    private var cachedSnapshotSession: String? = null
+    /** 已完成一次服务端历史拉取的 sessionKey。 */
+    private var historySyncedSession: String? = null
 
     fun attach(scope: CoroutineScope) {
         this.scope = scope
@@ -205,9 +209,13 @@ class OpenClawHomeStore(
                 agentFromSession.isNotBlank() && agentFromSession == restoredAgent
             }
             if (restoredAgent.isNotBlank() || matchingSession != null) {
+                val cached = matchingSession?.let { runCatching { settings.loadCachedMessages(it) }.getOrDefault(emptyList()) }
+                    .orEmpty()
+                cachedSnapshotSession = if (cached.isNotEmpty()) matchingSession else null
                 _state.value = _state.value.copy(
                     currentAgentId = restoredAgent,
                     currentSessionKey = matchingSession,
+                    messages = cached,
                 )
             }
         }
@@ -234,8 +242,17 @@ class OpenClawHomeStore(
                     val loaded = response.messages.mapNotNull { it.toMessage() }
                         .map { it.copy(conversationId = sessionKey) }
                     historyCursor = response.nextBefore
+                    historySyncedSession = sessionKey
+                    val baseMessages = if (cachedSnapshotSession == sessionKey) {
+                        cachedSnapshotSession = null
+                        _state.value.messages.filter { it.pending || it.failed }
+                    } else {
+                        _state.value.messages
+                    }
+                    val merged = mergeMessages(baseMessages, loaded)
+                    persistMessageCache(sessionKey, merged)
                     _state.value = _state.value.copy(
-                        messages = mergeMessages(_state.value.messages, loaded),
+                        messages = merged,
                         isLoadingHistory = false,
                         hasMoreHistory = response.hasMore,
                         historyModel = response.model ?: _state.value.historyModel,
@@ -282,7 +299,7 @@ class OpenClawHomeStore(
         loadAgents()
         if (_state.value.currentAgentId.isNotBlank()) loadSessions()
         val sessionKey = _state.value.currentSessionKey
-        if (sessionKey != null && _state.value.messages.isEmpty()) {
+        if (sessionKey != null && (_state.value.messages.isEmpty() || historySyncedSession != sessionKey)) {
             _state.value = _state.value.copy(isLoadingHistory = true)
             loadHistoryInto(sessionKey)
         }
@@ -433,7 +450,8 @@ class OpenClawHomeStore(
                     loadCommands()
                     val activeSession = _state.value.currentSessionKey
                     if (!agentChanged && activeSession != null &&
-                        _state.value.messages.isEmpty() && !_state.value.isLoadingHistory
+                        (_state.value.messages.isEmpty() || historySyncedSession != activeSession) &&
+                        !_state.value.isLoadingHistory
                     ) {
                         loadHistoryInto(activeSession)
                     }
@@ -560,6 +578,8 @@ class OpenClawHomeStore(
         sessionsRequest++
         cancelSse()
         historyCursor = null
+        cachedSnapshotSession = null
+        historySyncedSession = null
         failedUploads.clear()
         settings.saveLastAgentId(agentId)
         settings.saveLastSessionKey("")
@@ -626,10 +646,13 @@ class OpenClawHomeStore(
         failedUploads.clear()
         historyCursor = null
         streamRev = 0L
+        val cached = runCatching { settings.loadCachedMessages(sessionKey) }.getOrDefault(emptyList())
+        cachedSnapshotSession = if (cached.isNotEmpty()) sessionKey else null
+        historySyncedSession = null
         _state.value = _state.value.copy(
             currentSessionKey = sessionKey,
-            messages = emptyList(),
-            isLoadingHistory = true,
+            messages = cached,
+            isLoadingHistory = cached.isEmpty(),
             hasMoreHistory = false,
             isLoadingMoreHistory = false,
             currentSessionDeleted = false,
@@ -708,6 +731,8 @@ class OpenClawHomeStore(
         markSeen(key)
         settings.saveLastSessionKey(key)
         historyCursor = null
+        cachedSnapshotSession = null
+        historySyncedSession = key
         streamRev = 0L
         _state.value = _state.value.copy(
             currentSessionKey = key,
@@ -909,7 +934,10 @@ class OpenClawHomeStore(
                 onSuccess = {
                     if (requestGeneration != generation) return@fold
                     historyCursor = null
+                    cachedSnapshotSession = null
+                    historySyncedSession = sessionKey
                     streamRev = 0L
+                    runCatching { settings.clearCachedMessages(sessionKey) }
                     _state.value = _state.value.copy(
                         messages = emptyList(),
                         hasMoreHistory = false,
@@ -1172,9 +1200,13 @@ class OpenClawHomeStore(
     }
 
     private fun updateOptimistic(localId: String, failed: Boolean, pending: Boolean = false) {
-        _state.value = _state.value.copy(messages = _state.value.messages.map {
+        val updated = _state.value.messages.map {
             if (it.id == localId) it.copy(failed = failed, pending = pending) else it
-        })
+        }
+        _state.value = _state.value.copy(messages = updated)
+        if (!failed && !pending) {
+            _state.value.currentSessionKey?.let { persistMessageCache(it, updated) }
+        }
     }
 
     fun clearError() {
@@ -1209,6 +1241,8 @@ class OpenClawHomeStore(
         pollFailures = 0
         runningSince = 0L
         historyCursor = null
+        cachedSnapshotSession = null
+        historySyncedSession = null
         locallyCreated.clear()
         failedUploads.clear()
         pendingOpenSession = null
@@ -1703,10 +1737,16 @@ class OpenClawHomeStore(
         runCatching { settings.saveLastSeenAt(lastSeenAt) }
     }
 
+    private fun persistMessageCache(sessionKey: String, messages: List<OpenClawMessage>) {
+        runCatching { settings.saveCachedMessages(sessionKey, messages) }
+    }
+
     private fun appendMessages(incoming: List<OpenClawMessage>) {
         if (incoming.isEmpty()) return
         synchronized(lock) {
-            _state.value = _state.value.copy(messages = mergeMessages(_state.value.messages, incoming))
+            val merged = mergeMessages(_state.value.messages, incoming)
+            _state.value = _state.value.copy(messages = merged)
+            _state.value.currentSessionKey?.let { persistMessageCache(it, merged) }
         }
     }
 

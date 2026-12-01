@@ -218,6 +218,10 @@
             android:exported="false" />
 
         <receiver
+            android:name="io.github.icexxl.etax.channel.openclaw.OpenClawReplyReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".agent.scheduler.ScheduledTaskSystemReceiver"
             android:exported="false">
             <intent-filter>

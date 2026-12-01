@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.localizedText
@@ -37,6 +38,13 @@ internal class AgentExecutionService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.execution_channel), NotificationManager.IMPORTANCE_LOW),
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                COMPLETION_CHANNEL,
+                getString(R.string.execution_completion_channel),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
         ensureForeground()
     }
 
@@ -54,11 +62,13 @@ internal class AgentExecutionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopTasks()
-        } else {
-            ensureForeground()
-            refreshNotification()
+        when (intent?.action) {
+            ACTION_STOP -> stopTasks()
+            ACTION_DISMISS_COMPLETION -> dismissCompletionOnMain()
+            else -> {
+                ensureForeground()
+                refreshNotification()
+            }
         }
         return START_NOT_STICKY
     }
@@ -73,6 +83,7 @@ internal class AgentExecutionService : Service() {
     }
 
     private fun stopTasks(startFailed: Boolean = false) {
+        clearCompletionStateOnMain()
         val callbacks = leases.drain(startFailed)
         stopQueue.submit(callbacks) {
             mainHandler.post { if (instance === this) refreshNotification() }
@@ -89,32 +100,50 @@ internal class AgentExecutionService : Service() {
         }
     }
 
-    private fun notification(): Notification {
-        val status = runStatus
-        val conversationIdSnapshot = currentConversationId
-        val archivedSourceSnapshot = currentArchivedSource
-        val archivedKeySnapshot = currentArchivedKey
-        val startedAtSnapshot = currentStartedAtEpochMs
-
+    private fun buildOpenPendingIntent(
+        conversationId: String,
+        archivedSource: String,
+        archivedKey: String,
+        requestCode: Int = 0,
+    ): PendingIntent {
         val openIntent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .apply {
                 when {
-                    conversationIdSnapshot.isNotBlank() -> {
+                    conversationId.isNotBlank() -> {
                         action = MainActivity.ACTION_OPEN_CONVERSATION_ID
-                        putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationIdSnapshot)
+                        putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationId)
                     }
-                    archivedSourceSnapshot.isNotBlank() && archivedKeySnapshot.isNotBlank() -> {
+                    archivedSource.isNotBlank() && archivedKey.isNotBlank() -> {
                         action = MainActivity.ACTION_OPEN_ARCHIVED_CONVERSATION
-                        putExtra(MainActivity.EXTRA_HANDOFF_SOURCE, archivedSourceSnapshot)
-                        putExtra(MainActivity.EXTRA_CONVERSATION_KEY, archivedKeySnapshot)
+                        putExtra(MainActivity.EXTRA_HANDOFF_SOURCE, archivedSource)
+                        putExtra(MainActivity.EXTRA_CONVERSATION_KEY, archivedKey)
                     }
                 }
             }
-        val open = PendingIntent.getActivity(
-            this, 0, openIntent,
+        return PendingIntent.getActivity(
+            this,
+            requestCode,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    private fun notification(): Notification {
+        val status = runStatus
+        val completion = completionState
+        // 活跃任务优先；无活跃任务且处于完成态宽限窗口时，在流体云胶囊展示“已完成”与回答摘要。
+        if (status == null && completion != null) {
+            return buildCompletionCapsuleNotification(completion)
+        }
+
+        val conversationIdSnapshot = currentConversationId
+        val archivedSourceSnapshot = currentArchivedSource
+        val archivedKeySnapshot = currentArchivedKey
+        val startedAtSnapshot = currentStartedAtEpochMs
+        val detailSnapshot = currentDetailText
+
+        val open = buildOpenPendingIntent(conversationIdSnapshot, archivedSourceSnapshot, archivedKeySnapshot, 0)
         val stop = PendingIntent.getService(
             this, 1, Intent(this, AgentExecutionService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -142,9 +171,13 @@ internal class AgentExecutionService : Service() {
         // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
         // GUI 运行或虚拟屏微缩镜显示期间退回普通前台通知，避免顶部同时出现两个胶囊冲突。
         if (status != null && !suppressLiveUpdate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val preview = detailSnapshot.takeIf { it.isNotBlank() }.orEmpty()
             builder
-                .setStyle(Notification.BigTextStyle().bigText(""))
+                .setStyle(Notification.BigTextStyle().bigText(preview))
                 .setShortCriticalText(status.shortText())
+            if (preview.isNotBlank()) {
+                builder.setContentText(preview)
+            }
             if (startedAtSnapshot > 0L) {
                 builder
                     .setWhen(startedAtSnapshot)
@@ -154,7 +187,52 @@ internal class AgentExecutionService : Service() {
             // 请求方法从 API 36.1 才公开；标准 extra 也可供支持该协议的 API 36 系统读取。
             builder.extras.putBoolean("android.requestPromotedOngoing", true)
         } else if (status != null) {
-            builder.setContentText(resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount))
+            builder.setContentText(
+                detailSnapshot.takeIf { it.isNotBlank() }
+                    ?: resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount),
+            )
+        }
+        return builder.build()
+    }
+
+    private fun buildCompletionCapsuleNotification(completion: CompletionState): Notification {
+        val open = buildOpenPendingIntent(
+            completion.conversationId,
+            completion.archivedSource,
+            completion.archivedKey,
+            2,
+        )
+        val dismiss = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, AgentExecutionService::class.java).setAction(ACTION_DISMISS_COMPLETION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val title = getString(
+            if (completion.success) R.string.execution_completed_title else R.string.execution_failed_title,
+        )
+        val chip = getString(
+            if (completion.success) R.string.execution_chip_completed else R.string.execution_chip_failed,
+        )
+        val preview = completion.preview
+        val builder = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(title)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_open), open).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_dismiss), dismiss).build())
+        if (preview.isNotBlank()) {
+            builder.setContentText(preview)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            builder
+                .setStyle(Notification.BigTextStyle().bigText(preview))
+                .setShortCriticalText(chip)
+                .setUsesChronometer(false)
+            builder.extras.putBoolean("android.requestPromotedOngoing", true)
         }
         return builder.build()
     }
@@ -165,14 +243,33 @@ internal class AgentExecutionService : Service() {
         AgentOverlayStatus.Paused -> getString(R.string.overlay_paused)
         AgentOverlayStatus.Stopping -> getString(R.string.overlay_stopping)
         AgentOverlayStatus.GeneratingAnswer -> getString(R.string.execution_chip_answering)
+        AgentOverlayStatus.ResultReady -> getString(R.string.execution_chip_completed)
+        AgentOverlayStatus.RunFailed -> getString(R.string.execution_chip_failed)
         else -> getString(R.string.overlay_reasoning)
     }
 
+    private data class CompletionState(
+        val success: Boolean,
+        val preview: String,
+        val conversationId: String,
+        val archivedSource: String,
+        val archivedKey: String,
+    )
+
     companion object {
         private const val CHANNEL = "eta_execution"
+        private const val COMPLETION_CHANNEL = "eta_execution_completion"
         private const val NOTIFICATION_ID = 1107
+        private const val COMPLETION_NOTIFICATION_ID = 1108
+        private const val COMPLETION_LEASE_ID = "run-completion-grace"
         private const val ACTION_STOP = "io.github.mangi.eta.action.STOP_USER_EXECUTION"
+        private const val ACTION_DISMISS_COMPLETION = "io.github.mangi.eta.action.DISMISS_EXECUTION_COMPLETION"
         private const val BRAND_COLOR = 0xFF4285F4.toInt()
+        private const val DETAIL_REFRESH_THROTTLE_MS = 1_400L
+        private const val FOREGROUND_COMPLETION_HOLD_MS = 8_000L
+        private const val BACKGROUND_COMPLETION_HOLD_MS = 30_000L
+        private const val MAX_PREVIEW_CHARS = 180
+
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
         private val mainHandler = Handler(Looper.getMainLooper())
@@ -183,12 +280,31 @@ internal class AgentExecutionService : Service() {
         private var currentArchivedSource: String = ""
         private var currentArchivedKey: String = ""
         private var currentStartedAtEpochMs: Long = 0L
+        private var currentDetailText: String = ""
         private var suppressLiveUpdate: Boolean = false
         private var publishedSignature: String? = null
+        private var lastDetailPublishUptimeMs: Long = 0L
+        private var completionState: CompletionState? = null
+        private val completionTimeoutRunnable = Runnable { dismissCompletionOnMain() }
+
+        private fun clearCompletionStateOnMain() {
+            mainHandler.removeCallbacks(completionTimeoutRunnable)
+            completionState = null
+            leases.release(COMPLETION_LEASE_ID)
+        }
+
+        private fun dismissCompletionOnMain() {
+            clearCompletionStateOnMain()
+            publishedSignature = null
+            instance?.refreshNotification()
+        }
+
+        private fun compactPreview(raw: String): String =
+            raw.replace(Regex("\\s+"), " ").trim().take(MAX_PREVIEW_CHARS)
 
         /**
          * Agent run 的当前状态，供通知与状态栏胶囊展示；null 表示没有 Agent run 在跑。
-         * 只在离散展示字段变化时刷新通知，避免流式事件把通知更新频率推到系统限流。
+         * 只在离散展示字段变化或回答预览超过节流间隔时刷新通知，避免触发系统限流。
          */
         fun updateRunStatus(
             context: Context,
@@ -199,22 +315,155 @@ internal class AgentExecutionService : Service() {
             archivedKey: String = "",
             startedAtEpochMs: Long = 0L,
             suppressLiveUpdate: Boolean = false,
+            detailText: String = "",
         ) {
             mainHandler.post {
+                if (status == null && completionState != null) {
+                    return@post
+                }
+                if (status != null && completionState != null) {
+                    clearCompletionStateOnMain()
+                }
+                val normalizedDetail = compactPreview(detailText)
+                val previousDetail = currentDetailText
                 runStatus = status
                 this.activeRunCount = activeRunCount
                 currentConversationId = conversationId
                 currentArchivedSource = archivedSource
                 currentArchivedKey = archivedKey
                 currentStartedAtEpochMs = startedAtEpochMs
+                currentDetailText = normalizedDetail
                 this.suppressLiveUpdate = suppressLiveUpdate
                 val count = if (activeRunCount > 0) activeRunCount else leases.count()
                 val headline = executionHeadline(context, status, count)
                 val signature = "$headline|$conversationId|$archivedSource|$archivedKey|$count|${status != null}|$suppressLiveUpdate"
-                if (signature == publishedSignature) return@post
+                val now = SystemClock.uptimeMillis()
+                val detailReadyToRefresh = status == AgentOverlayStatus.GeneratingAnswer &&
+                    normalizedDetail.isNotBlank() &&
+                    normalizedDetail != previousDetail &&
+                    now - lastDetailPublishUptimeMs >= DETAIL_REFRESH_THROTTLE_MS
+                if (signature == publishedSignature && !detailReadyToRefresh) return@post
                 publishedSignature = signature
+                if (normalizedDetail.isNotBlank()) {
+                    lastDetailPublishUptimeMs = now
+                }
                 instance?.takeIf { it.foregroundActive }?.refreshNotification()
             }
+        }
+
+        /**
+         * 任务完成时无缝将流体云胶囊切到“已完成/已失败”并保留回答摘要一小段时间，
+         * 避免回答刚出来胶囊就瞬间消失；后台完成时额外发出可点击的普通完成通知。
+         */
+        fun publishCompletion(
+            context: Context,
+            success: Boolean,
+            preview: String,
+            conversationId: String = "",
+            archivedSource: String = "",
+            archivedKey: String = "",
+            isAppForeground: Boolean = false,
+        ) {
+            val appContext = context.applicationContext
+            val cleanPreview = compactPreview(preview)
+            // 先占住完成宽限租约，再由调用方释放 run 租约，保证流体云胶囊从“回答中”平滑过渡到“已完成”不闪断。
+            val held = leases.acquire(COMPLETION_LEASE_ID, allowBoundFallback = true) {}
+            mainHandler.post {
+                mainHandler.removeCallbacks(completionTimeoutRunnable)
+                completionState = CompletionState(
+                    success = success,
+                    preview = cleanPreview,
+                    conversationId = conversationId,
+                    archivedSource = archivedSource,
+                    archivedKey = archivedKey,
+                )
+                runStatus = null
+                activeRunCount = 0
+                currentDetailText = ""
+                publishedSignature = null
+                if (held && instance == null) {
+                    runCatching {
+                        appContext.startForegroundService(Intent(appContext, AgentExecutionService::class.java))
+                    }
+                } else {
+                    instance?.takeIf { it.foregroundActive }?.refreshNotification()
+                }
+                val holdMs = if (isAppForeground) FOREGROUND_COMPLETION_HOLD_MS else BACKGROUND_COMPLETION_HOLD_MS
+                mainHandler.postDelayed(completionTimeoutRunnable, holdMs)
+                if (!isAppForeground) {
+                    postShadeCompletionNotification(
+                        context = appContext,
+                        success = success,
+                        preview = cleanPreview,
+                        conversationId = conversationId,
+                        archivedSource = archivedSource,
+                        archivedKey = archivedKey,
+                    )
+                }
+            }
+        }
+
+        fun clearCompletionNotification(context: Context) {
+            runCatching {
+                context.applicationContext
+                    .getSystemService(NotificationManager::class.java)
+                    ?.cancel(COMPLETION_NOTIFICATION_ID)
+            }
+        }
+
+        private fun postShadeCompletionNotification(
+            context: Context,
+            success: Boolean,
+            preview: String,
+            conversationId: String,
+            archivedSource: String,
+            archivedKey: String,
+        ) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (!manager.areNotificationsEnabled()) return
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    COMPLETION_CHANNEL,
+                    context.getString(R.string.execution_completion_channel),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+            val openIntent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .apply {
+                    when {
+                        conversationId.isNotBlank() -> {
+                            action = MainActivity.ACTION_OPEN_CONVERSATION_ID
+                            putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationId)
+                        }
+                        archivedSource.isNotBlank() && archivedKey.isNotBlank() -> {
+                            action = MainActivity.ACTION_OPEN_ARCHIVED_CONVERSATION
+                            putExtra(MainActivity.EXTRA_HANDOFF_SOURCE, archivedSource)
+                            putExtra(MainActivity.EXTRA_CONVERSATION_KEY, archivedKey)
+                        }
+                    }
+                }
+            val open = PendingIntent.getActivity(
+                context,
+                4,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val title = context.getString(
+                if (success) R.string.execution_completed_title else R.string.execution_failed_title,
+            )
+            val builder = Notification.Builder(context, COMPLETION_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setColor(BRAND_COLOR)
+                .setContentTitle(title)
+                .setContentIntent(open)
+                .setAutoCancel(true)
+            if (preview.isNotBlank()) {
+                builder
+                    .setContentText(preview)
+                    .setStyle(Notification.BigTextStyle().bigText(preview))
+            }
+            manager.notify(COMPLETION_NOTIFICATION_ID, builder.build())
         }
 
         private fun executionHeadline(
@@ -235,6 +484,14 @@ internal class AgentExecutionService : Service() {
             onStop: () -> Unit,
         ): Boolean {
             if (instance?.startRejected == true) return false
+            if (id != COMPLETION_LEASE_ID) {
+                mainHandler.post {
+                    if (completionState != null) {
+                        clearCompletionStateOnMain()
+                        publishedSignature = null
+                    }
+                }
+            }
             if (!leases.acquire(id, allowBoundFallback, onStop)) return true
             return try {
                 context.applicationContext.startForegroundService(Intent(context, AgentExecutionService::class.java))

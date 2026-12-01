@@ -77,6 +77,7 @@ import io.github.icexxl.etax.channel.openclaw.HomeMode
 import io.github.icexxl.etax.channel.openclaw.HomeModeStore
 import io.github.icexxl.etax.channel.openclaw.OpenClawChatScreen
 import io.github.icexxl.etax.channel.openclaw.OpenClawSettingsScreen
+import io.github.icexxl.etax.channel.vscreen.VScreenBackend
 import io.github.icexxl.etax.channel.vscreen.VScreenSettingsScreen
 import io.github.icexxl.etax.channel.openclaw.OpenClawTopBarHeader
 import io.github.icexxl.etax.channel.openclaw.OpenClawTopBarMenu
@@ -221,6 +222,7 @@ fun AgentAppRoot(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     RootAccess.refresh(context)
+                    VScreenBackend.refresh()
                     permissionHealth.refreshPermissionHealth()
                     agentState.refreshRuntimeResults()
                     if (currentHomeMode == HomeMode.OPENCLAW) {
@@ -826,6 +828,7 @@ fun AgentAppRoot(
                                                 context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                                                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                                             }
+                                            "vscreen" -> pushRoute(AppRoute.VirtualScreen)
                                             "root" -> pushRoute(AppRoute.SystemEnhance)
                                         }
                                     }

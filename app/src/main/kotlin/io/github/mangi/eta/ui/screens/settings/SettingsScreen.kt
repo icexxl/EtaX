@@ -31,7 +31,7 @@ import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -579,7 +579,7 @@ private fun SettingsPageContent(
                 ArrowPreference(
                     title = "免 Root 虚拟屏",
                     summary = "通过 Stellar 管理后台副屏",
-                    startAction = { SettingsIcon(Icons.Rounded.OpenInNew) },
+                    startAction = { SettingsIcon(Icons.AutoMirrored.Rounded.OpenInNew) },
                     onClick = { onNavigate(AppRoute.VirtualScreen) },
                 )
             }

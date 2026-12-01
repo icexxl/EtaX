@@ -14,10 +14,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -28,20 +36,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import top.yukonga.miuix.kmp.basic.TextButton
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -61,8 +74,8 @@ internal fun OpenClawSettingsScreen(
     val client = remember { io.github.icexxl.etax.host.EtaXHost.createOpenClawClient() }
     val loaded = remember { settings.load() }
 
-    var baseUrl by remember { mutableStateOf(loaded.baseUrl) }
-    var token by remember { mutableStateOf(loaded.token) }
+    val baseUrlState = rememberTextFieldState(initialText = loaded.baseUrl)
+    val tokenState = rememberTextFieldState(initialText = loaded.token)
     var agents by remember { mutableStateOf<List<AgentDto>>(emptyList()) }
     var selected by remember { mutableStateOf(settings.visibleAgentIds().toSet()) }
     var testing by remember { mutableStateOf(false) }
@@ -89,8 +102,8 @@ internal fun OpenClawSettingsScreen(
     }
 
     fun currentConfig() = OpenClawConfig(
-        baseUrl = baseUrl.trim(),
-        token = token.trim(),
+        baseUrl = baseUrlState.text.toString().trim(),
+        token = tokenState.text.toString().trim(),
         agentId = loaded.agentId,
         conversationId = loaded.conversationId,
     )
@@ -149,173 +162,144 @@ internal fun OpenClawSettingsScreen(
         onBack = onBack,
         modifier = modifier,
     ) {
+        item(key = "connection_title") {
+            SmallTitle("Gateway 连接")
+        }
         item(key = "connection") {
-            Column(
+            Card(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .background(MiuixTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
             ) {
-                Field(
-                    label = "Gateway 地址",
-                    value = baseUrl,
-                    placeholder = "http://192.168.1.10:18789 或 https://openclaw.example.com",
-                    onValueChange = { baseUrl = it },
-                )
-                Field(
-                    label = "Token",
-                    value = token,
-                    placeholder = "channels.eta.accounts.default.token",
-                    onValueChange = { token = it },
-                    password = !tokenVisible,
-                    trailing = {
-                        Text(
-                            text = if (tokenVisible) "隐藏" else "显示",
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { tokenVisible = !tokenVisible },
-                        )
-                    },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(
-                        text = if (testing) "连接中…" else "测试连接",
-                        onClick = { testConnection() },
-                        enabled = !testing && !saving,
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Field(
+                        label = "Gateway 地址",
+                        state = baseUrlState,
+                        placeholder = "http://192.168.1.10:18789 或 https://openclaw.example.com",
                     )
-                    TextButton(
-                        text = if (saving) "保存中…" else "保存",
-                        onClick = { save() },
-                        enabled = !saving,
+                    Field(
+                        label = "Token",
+                        state = tokenState,
+                        placeholder = "channels.eta.accounts.default.token",
+                        password = true,
+                        passwordVisible = tokenVisible,
+                        trailing = {
+                            Text(
+                                text = if (tokenVisible) "隐藏" else "显示",
+                                fontSize = 11.5.sp,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.clickable { tokenVisible = !tokenVisible },
+                            )
+                        },
                     )
-                }
-                status?.let { text ->
-                    Text(
-                        text = text,
-                        fontSize = 12.sp,
-                        color = if (statusOk) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error,
-                    )
-                }
-                if (!notificationsGranted) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "通知权限未授权，收不到新消息提醒",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.error,
-                            modifier = Modifier.weight(1f),
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(
+                            text = if (testing) "连接中…" else "测试连接",
+                            onClick = { testConnection() },
+                            enabled = !testing && !saving,
                         )
                         TextButton(
-                            text = "授权",
-                            onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            text = if (saving) "保存中…" else "保存",
+                            onClick = { save() },
+                            enabled = !saving,
+                        )
+                    }
+                    status?.let { text ->
+                        Text(
+                            text = text,
+                            fontSize = 12.sp,
+                            color = if (statusOk) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error,
                         )
                     }
                 }
             }
         }
 
+        item(key = "push_power_title") {
+            SmallTitle("通知与省电")
+        }
         item(key = "push_power") {
-            Row(
+            Card(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .background(MiuixTheme.colorScheme.surfaceContainer, RoundedCornerShape(16.dp))
-                    .clickable {
-                        backgroundSleep = !backgroundSleep
-                        settings.saveBackgroundSleepEnabled(backgroundSleep)
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
             ) {
-                Icon(
-                    imageVector = if (backgroundSleep) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                    contentDescription = null,
-                    tint = if (backgroundSleep) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
-                    modifier = Modifier.size(20.dp),
+                SwitchPreference(
+                    title = "后台休眠省电（FCM 推送唤醒）",
+                    summary = if (fcmReady) {
+                        "FCM 已就绪 · 切后台停止轮询，由服务端高优先级推送秒唤醒通知"
+                    } else {
+                        "切后台停止轮询 · 正在等待 FCM 令牌注册"
+                    },
+                    checked = backgroundSleep,
+                    onCheckedChange = { checked ->
+                        backgroundSleep = checked
+                        settings.saveBackgroundSleepEnabled(checked)
+                    },
+                    startAction = { OpenClawSettingsIcon(Icons.Rounded.PowerSettingsNew) },
                 )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 10.dp),
-                ) {
-                    Text(
-                        text = "后台休眠省电（FCM 推送唤醒）",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (fcmReady) {
-                            "FCM 已就绪 · 切后台停止轮询，由服务端高优先级推送秒唤醒通知"
-                        } else {
-                            "切后台停止轮询 · 正在等待 FCM 令牌注册"
+                if (!notificationsGranted) {
+                    BasicComponent(
+                        title = "未授予通知权限",
+                        summary = "授权后可接收 OpenClaw 新消息提醒并支持通知栏快捷回复",
+                        startAction = { OpenClawSettingsIcon(Icons.Rounded.NotificationsActive) },
+                        endActions = {
+                            TextButton(
+                                text = "授权",
+                                onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            )
                         },
-                        fontSize = 11.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
         }
 
         item(key = "agents_header") {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
-                Text(
-                    text = "显示的 agent",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = if (agents.isEmpty()) {
-                        "测试连接成功后会自动拉取，可多选"
-                    } else {
-                        "已选 ${selected.size}/${agents.size}，主界面的 agent 切换只显示这些"
-                    },
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            SmallTitle(
+                if (agents.isEmpty()) {
+                    "显示的 agent（测试连接后自动拉取）"
+                } else {
+                    "显示的 agent（已选 ${selected.size}/${agents.size}）"
+                },
+            )
         }
 
         if (agents.isNotEmpty()) {
-            items(count = agents.size, key = { index -> agents[index].id }) { index ->
-                val agent = agents[index]
-                val checked = agent.id in selected
-                Row(
+            item(key = "agents_card") {
+                Card(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            selected = if (checked) selected - agent.id else selected + agent.id
-                        }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
                 ) {
-                    Icon(
-                        imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                        contentDescription = null,
-                        tint = if (checked) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantActions,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = 10.dp),
-                    ) {
-                        Text(
-                            text = agent.name.ifBlank { agent.id },
-                            fontSize = 14.sp,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = listOf(agent.id)
+                    agents.forEach { agent ->
+                        val checked = agent.id in selected
+                        BasicComponent(
+                            title = agent.name.ifBlank { agent.id },
+                            summary = listOf(agent.id)
                                 .plus(agent.channels.takeIf { it.isNotEmpty() }?.joinToString("/") ?: "无渠道绑定")
                                 .joinToString(" · "),
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            startAction = {
+                                Icon(
+                                    imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                                    contentDescription = null,
+                                    tint = if (checked) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurfaceVariantActions
+                                    },
+                                    modifier = Modifier
+                                        .padding(end = 8.dp)
+                                        .size(22.dp),
+                                )
+                            },
+                            onClick = {
+                                selected = if (checked) selected - agent.id else selected + agent.id
+                            },
                         )
                     }
                 }
@@ -325,9 +309,10 @@ internal fun OpenClawSettingsScreen(
         item(key = "footer") {
             Text(
                 text = "提示：同一局域网可直接填 http://内网IP:18789；公网访问请使用 HTTPS，避免 Token 在明文链路上泄露。",
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }
     }
@@ -338,64 +323,94 @@ private fun android.content.Context.hasNotificationPermission(): Boolean =
         PackageManager.PERMISSION_GRANTED
 
 @Composable
+private fun OpenClawSettingsIcon(icon: ImageVector) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier
+            .padding(end = 8.dp)
+            .size(24.dp),
+        tint = MiuixTheme.colorScheme.onBackground,
+    )
+}
+
+@Composable
 private fun Field(
     label: String,
-    value: String,
+    state: TextFieldState,
     placeholder: String,
-    onValueChange: (String) -> Unit,
     password: Boolean = false,
+    passwordVisible: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )
             trailing?.invoke()
         }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            visualTransformation = if (password) {
-                androidx.compose.ui.text.input.PasswordVisualTransformation()
-            } else {
-                androidx.compose.ui.text.input.VisualTransformation.None
-            },
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                keyboardType = if (password) {
-                    androidx.compose.ui.text.input.KeyboardType.Password
-                } else {
-                    androidx.compose.ui.text.input.KeyboardType.Text
-                },
-            ),
-            textStyle = TextStyle(
-                color = MiuixTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
-            ),
-            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MiuixTheme.colorScheme.surface, RoundedCornerShape(8.dp))
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            decorationBox = { inner ->
-                Box {
-                    if (value.isBlank()) {
-                        Text(
-                            text = placeholder,
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.disabledOnSurface,
-                        )
-                    }
-                    inner()
-                }
-            },
+        val fieldModifier = Modifier
+            .fillMaxWidth()
+            .background(MiuixTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp)
+        val textStyle = TextStyle(
+            color = MiuixTheme.colorScheme.onSurface,
+            fontSize = 13.sp,
         )
+        val cursorBrush = SolidColor(MiuixTheme.colorScheme.primary)
+        if (password) {
+            BasicSecureTextField(
+                state = state,
+                textObfuscationMode = if (passwordVisible) {
+                    TextObfuscationMode.Visible
+                } else {
+                    TextObfuscationMode.Hidden
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                textStyle = textStyle,
+                cursorBrush = cursorBrush,
+                modifier = fieldModifier,
+                decorator = { inner ->
+                    Box {
+                        if (state.text.isBlank()) {
+                            Text(
+                                text = placeholder,
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.disabledOnSurface,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+        } else {
+            BasicTextField(
+                state = state,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                textStyle = textStyle,
+                cursorBrush = cursorBrush,
+                modifier = fieldModifier,
+                decorator = { inner ->
+                    Box {
+                        if (state.text.isBlank()) {
+                            Text(
+                                text = placeholder,
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.disabledOnSurface,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+        }
     }
 }
