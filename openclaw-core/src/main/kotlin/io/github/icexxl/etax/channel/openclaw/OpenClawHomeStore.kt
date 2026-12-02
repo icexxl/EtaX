@@ -35,6 +35,7 @@ class OpenClawHomeStore(
     private val settings: OpenClawSettings,
     private val notifier: OpenClawNotifier? = null,
     private val onEvictConnections: () -> Unit = {},
+    private val warnLog: (String) -> Unit = {},
 ) {
     data class UiState(
         val agents: List<AgentDto> = emptyList(),
@@ -176,6 +177,7 @@ class OpenClawHomeStore(
     private var pollFailures = 0
     private var sessionsJob: Job? = null
     private var appForeground = true
+    private var chatScreenVisible = true
     private var pendingOpenSession: String? = null
     private var connection = settings.load()
     private var generation = 0L
@@ -217,6 +219,9 @@ class OpenClawHomeStore(
                     currentSessionKey = matchingSession,
                     messages = cached,
                 )
+                if (appForeground && chatScreenVisible) {
+                    activeForegroundSessionKey = matchingSession
+                }
             }
         }
     }
@@ -288,7 +293,7 @@ class OpenClawHomeStore(
     fun onAppResumed() {
         syncConnection()
         appForeground = true
-        activeForegroundSessionKey = _state.value.currentSessionKey
+        activeForegroundSessionKey = if (chatScreenVisible) _state.value.currentSessionKey else null
         pollFailures = 0
         // 休眠或切换网络后连接池里的旧 socket 往往已经失效，先清掉
         runCatching { onEvictConnections() }
@@ -502,20 +507,47 @@ class OpenClawHomeStore(
         }
     }
 
-    /** 前后台切换：前台走单连接 SSE；后台若开启省电模式则完全停止轮询（依赖 FCM 唤醒），否则降频轮询。 */
+    /** 标记用户当前是否正停留在 OpenClaw 聊天主舞台（切到设置页/模型对话时置 false，避免抑制新消息通知）。 */
+    fun setChatScreenVisible(visible: Boolean) {
+        if (chatScreenVisible == visible) return
+        chatScreenVisible = visible
+        activeForegroundSessionKey = if (appForeground && chatScreenVisible) {
+            _state.value.currentSessionKey
+        } else {
+            null
+        }
+    }
+
+    /**
+     * 是否允许在后台完全休眠停轮询：
+     * 1. 用户开启了“后台休眠省电”
+     * 2. FCM 令牌已成功注册到服务端（否则停轮询将彻底收不到提醒）
+     * 3. 当前没有正在等待回复的进行中任务（发完消息立刻切后台时，保持 /pull 直到回复到达并弹提醒再休眠）
+     */
+    private fun canBackgroundSleep(): Boolean =
+        settings.backgroundSleepEnabled() &&
+            settings.fcmRegisteredSignature().isNotBlank() &&
+            !_state.value.isRunActive &&
+            !_state.value.sending
+
+    private fun stopPollingJobs() {
+        sessionPollJob?.cancel()
+        messagePollJob?.cancel()
+        streamPollJob?.cancel()
+        sessionPollJob = null
+        messagePollJob = null
+        streamPollJob = null
+    }
+
+    /** 前后台切换：前台走单连接 SSE；后台仅在 FCM 已就绪且无进行中回复时彻底休眠，否则保持低频 /pull 兜底提醒。 */
     fun setAppForeground(foreground: Boolean) {
+        activeForegroundSessionKey = if (foreground && chatScreenVisible) _state.value.currentSessionKey else null
         if (appForeground == foreground) return
         appForeground = foreground
-        activeForegroundSessionKey = if (foreground) _state.value.currentSessionKey else null
         if (!foreground) {
             cancelSse()
-            if (settings.backgroundSleepEnabled()) {
-                sessionPollJob?.cancel()
-                messagePollJob?.cancel()
-                streamPollJob?.cancel()
-                sessionPollJob = null
-                messagePollJob = null
-                streamPollJob = null
+            if (canBackgroundSleep()) {
+                stopPollingJobs()
                 return
             }
         }
@@ -677,7 +709,7 @@ class OpenClawHomeStore(
             error = null,
             statusBanner = null,
         )
-        if (appForeground) activeForegroundSessionKey = sessionKey
+        if (appForeground && chatScreenVisible) activeForegroundSessionKey = sessionKey
         loadHistoryInto(sessionKey)
         restartSseIfSessionChanged(sessionKey)
     }
@@ -761,7 +793,7 @@ class OpenClawHomeStore(
             error = null,
             statusBanner = null,
         )
-        if (appForeground) activeForegroundSessionKey = key
+        if (appForeground && chatScreenVisible) activeForegroundSessionKey = key
         restartSseIfSessionChanged(key)
     }
 
@@ -1082,6 +1114,7 @@ class OpenClawHomeStore(
             return
         }
         if (scope == null || _state.value.sending) return
+        primed = true
         val localId = "local-" + UUID.randomUUID()
         appendMessages(
             listOf(
@@ -1133,6 +1166,7 @@ class OpenClawHomeStore(
             return false
         }
         if (scope == null || _state.value.sending) return false
+        primed = true
         val localId = "local-up-" + UUID.randomUUID()
         appendMessages(
             listOf(
@@ -1270,9 +1304,9 @@ class OpenClawHomeStore(
 
     private fun ensureJobs() {
         if (!pollingEnabled) return
-        if (!appForeground && settings.backgroundSleepEnabled()) return
+        if (!appForeground && canBackgroundSleep()) return
         val activeScope = scope ?: return
-        if (sessionPollJob?.isActive != true) {
+        if (sessionPollJob?.isActive != true && appForeground) {
             sessionPollJob = activeScope.launch {
                 while (activeScope.isActive) {
                     val interval = when {
@@ -1294,7 +1328,7 @@ class OpenClawHomeStore(
         if (messagePollJob?.isActive != true) {
             messagePollJob = activeScope.launch { pollMessages() }
         }
-        if (streamPollJob?.isActive != true && streamSupported) {
+        if (appForeground && streamPollJob?.isActive != true && streamSupported) {
             streamPollJob = activeScope.launch { pollLiveStream() }
         }
     }
@@ -1673,8 +1707,11 @@ class OpenClawHomeStore(
                 }
             } else mapped
             appendMessages(enriched)
-            // 当前会话的消息立即可见，同步推进已读时间，避免重启后被误判为未读。
-            markSeen(sessionKey ?: forCurrent.first().conversationId)
+            val userViewingCurrentSession = appForeground && chatScreenVisible
+            if (userViewingCurrentSession) {
+                // 当前会话的消息立即可见，同步推进已读时间，避免重启后被误判为未读。
+                markSeen(sessionKey ?: forCurrent.first().conversationId)
+            }
             runningSince = 0L
             _state.value = _state.value.copy(
                 running = false,
@@ -1685,10 +1722,21 @@ class OpenClawHomeStore(
                 liveReasoning = "",
                 liveTools = emptyList(),
             )
-            loadSessions()
-            if (!appForeground) {
+            if (appForeground) {
+                loadSessions()
+            }
+            if (!userViewingCurrentSession) {
                 forCurrent.forEach { record ->
-                    handleBackgroundRecord(record.conversationId, record.text, record.mediaName, markUnread = false)
+                    handleBackgroundRecord(
+                        sessionKey = record.conversationId,
+                        text = record.text,
+                        mediaName = record.mediaName,
+                        markUnread = !appForeground || !chatScreenVisible,
+                    )
+                }
+                // 进行中的后台回复送达并弹出提醒后，若 FCM 已就绪则自动回到休眠省电状态。
+                if (!appForeground && canBackgroundSleep()) {
+                    stopPollingJobs()
                 }
             }
         }
@@ -1696,6 +1744,7 @@ class OpenClawHomeStore(
             .filter { it.conversationId != sessionKey }
             .forEach { record ->
                 runCatching { handleBackgroundRecord(record.conversationId, record.text, record.mediaName) }
+                    .onFailure { warnLog("OpenClaw background notify failed: ${it.message}") }
             }
     }
 
@@ -1720,6 +1769,7 @@ class OpenClawHomeStore(
             ?: agentId
             ?: "OpenClaw"
         runCatching { notifier?.notify(sessionKey, agentName, body) }
+            .onFailure { warnLog("OpenClaw notify error: ${it.javaClass.simpleName}: ${it.message}") }
     }
 
     /** 标记会话已读并立即落盘，重启后未读状态仍能正确恢复。 */

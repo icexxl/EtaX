@@ -1,7 +1,11 @@
 package io.github.icexxl.etax.channel.openclaw
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +59,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -82,19 +88,27 @@ internal fun OpenClawSettingsScreen(
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusOk by remember { mutableStateOf(true) }
+    val notifier = remember(context) { io.github.icexxl.etax.host.EtaXHost.createOpenClawNotifier(context) }
     var notificationsGranted by remember { mutableStateOf(context.hasNotificationPermission()) }
+    var channelImportance by remember { mutableStateOf(notifier.channelImportance()) }
     var backgroundSleep by remember { mutableStateOf(settings.backgroundSleepEnabled()) }
     var fcmReady by remember { mutableStateOf(settings.fcmToken().isNotBlank()) }
+    var fcmRegistered by remember { mutableStateOf(settings.fcmRegisteredSignature().isNotBlank()) }
     var tokenVisible by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted -> notificationsGranted = granted }
+    ) { granted ->
+        notificationsGranted = granted
+        channelImportance = notifier.channelImportance()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 notificationsGranted = context.hasNotificationPermission()
+                channelImportance = notifier.channelImportance()
                 fcmReady = settings.fcmToken().isNotBlank()
+                fcmRegistered = settings.fcmRegisteredSignature().isNotBlank()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -231,10 +245,10 @@ internal fun OpenClawSettingsScreen(
             ) {
                 SwitchPreference(
                     title = "后台休眠省电（FCM 推送唤醒）",
-                    summary = if (fcmReady) {
-                        "FCM 已就绪 · 切后台停止轮询，由服务端高优先级推送秒唤醒通知"
-                    } else {
-                        "切后台停止轮询 · 正在等待 FCM 令牌注册"
+                    summary = when {
+                        fcmRegistered -> "FCM 已向服务端注册 · 后台空闲时停轮询，等待回复期间自动保持长轮询"
+                        fcmReady -> "已获取本机 FCM 令牌，尚未完成服务端注册 · 后台自动保持轮询兜底提醒"
+                        else -> "未获取到 FCM 令牌 · 后台将自动保持轮询以保证消息提醒不丢失"
                     },
                     checked = backgroundSleep,
                     onCheckedChange = { checked ->
@@ -256,6 +270,54 @@ internal fun OpenClawSettingsScreen(
                         },
                     )
                 }
+                BasicComponent(
+                    title = "发送测试提醒",
+                    summary = when {
+                        !notificationsGranted -> "需先授予通知权限"
+                        channelImportance == NotificationManager.IMPORTANCE_NONE -> "系统已屏蔽 OpenClaw 通知渠道，请在下方系统设置中开启"
+                        channelImportance < NotificationManager.IMPORTANCE_HIGH -> "通知已开启（若无顶部横幅，请在系统通知渠道中开启横幅提醒）"
+                        else -> "高优先级渠道已就绪，点击立即测试横幅、提示音与快捷回复"
+                    },
+                    startAction = { OpenClawSettingsIcon(Icons.Rounded.NotificationsActive) },
+                    endActions = {
+                        TextButton(
+                            text = "测试",
+                            onClick = {
+                                if (!notificationsGranted) {
+                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    val posted = notifier.notify(
+                                        sessionKey = "agent:test:eta:direct:preview",
+                                        title = "OpenClaw",
+                                        text = "这是一条测试提醒：如看到横幅与提示音，说明消息通知已就绪。",
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        if (posted) "已发送测试通知" else "通知渠道被系统关闭，请检查系统通知设置",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                        )
+                    },
+                )
+                ArrowPreference(
+                    title = "系统通知渠道设置",
+                    summary = "检查横幅通知、响铃震动与锁屏显示（ColorOS 建议开启横幅）",
+                    startAction = { OpenClawSettingsIcon(Icons.Rounded.Tune) },
+                    onClick = {
+                        notifier.ensureChannel()
+                        val channelIntent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            putExtra(Settings.EXTRA_CHANNEL_ID, OpenClawNotifier.CHANNEL_ID)
+                        }
+                        val fallbackIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                        runCatching { context.startActivity(channelIntent) }
+                            .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+                    },
+                )
             }
         }
 

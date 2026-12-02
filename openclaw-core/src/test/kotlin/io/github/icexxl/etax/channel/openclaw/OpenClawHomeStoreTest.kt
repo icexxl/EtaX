@@ -484,7 +484,7 @@ class OpenClawHomeStoreTest {
         fallbackStore.stop()
     }
 
-    @Test fun `background sleep stops polling and syncPushToken deduplicates registration`() {
+    @Test fun `background sleep stops polling only when fcm registered and idle, and syncPushToken deduplicates`() {
         api.enableSse = true
         settings.saveBackgroundSleepEnabled(true)
         val fcmStore = OpenClawHomeStore(api, settings)
@@ -495,22 +495,41 @@ class OpenClawHomeStoreTest {
         )
         assertEquals(1, api.sseCalls.size)
 
-        // 切后台休眠省电：断开 SSE 且不启动后台轮询
-        fcmStore.setAppForeground(false)
-        assertTrue(api.sseCalls.single().cancelled)
-        assertEquals(0, api.pullCount)
-
         // 相同 token 多次同步仅上报一次
         fcmStore.syncPushToken("fcm-tok-1")
         fcmStore.syncPushToken("fcm-tok-1")
         assertEquals(1, api.registeredPushTokens.size)
         assertEquals("fcm-tok-1", api.registeredPushTokens.single().second)
 
+        // FCM 已注册且无进行中任务：切后台休眠省电，断开 SSE 且不启动后台轮询
+        fcmStore.setAppForeground(false)
+        assertTrue(api.sseCalls.single().cancelled)
+        assertEquals(0, api.pullCount)
+
         // token 变更后重新上报
         fcmStore.syncPushToken("fcm-tok-2")
         assertEquals(2, api.registeredPushTokens.size)
         assertEquals("fcm-tok-2", api.registeredPushTokens.last().second)
         fcmStore.stop()
+    }
+
+    @Test fun `background polling stays alive when fcm is not registered`() {
+        api.enableSse = true
+        settings.saveBackgroundSleepEnabled(true)
+        val fallbackStore = OpenClawHomeStore(api, settings)
+        fallbackStore.attach(scope)
+        fallbackStore.start()
+        api.agentCalls.single().complete(
+            Result.success(AgentsResponse(agents = listOf(AgentDto("a")), defaultAgentId = "a")),
+        )
+        assertEquals(1, api.sseCalls.size)
+        assertEquals(0, api.pullCount)
+
+        // 未完成 FCM 服务端注册时，切后台保留 /pull 兜底，避免彻底收不到新消息提醒
+        fallbackStore.setAppForeground(false)
+        assertTrue(api.sseCalls.single().cancelled)
+        assertEquals(1, api.pullCount)
+        fallbackStore.stop()
     }
 
     private fun session(agentId: String, key: String = "agent:$agentId:eta:direct:one") =

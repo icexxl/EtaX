@@ -1,5 +1,7 @@
 package io.github.icexxl.etax.channel.openclaw
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -167,19 +169,31 @@ object OpenClawMedia {
     }.getOrNull()
 
     /** 交给系统打开；没有对应应用时返回 false。 */
-    fun open(context: Context, file: File, mime: String): Boolean = runCatching {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file,
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun open(context: Context, file: File, mime: String): Boolean {
+        val uri = runCatching {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+        }.getOrNull() ?: return false
+        fun launch(type: String): Boolean {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, type)
+                clipData = ClipData.newRawUri(file.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            return try {
+                context.startActivity(intent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: Throwable) {
+                false
+            }
         }
-        context.startActivity(intent)
-        true
-    }.getOrDefault(false)
+        return launch(mime) || (mime != "*/*" && launch("*/*"))
+    }
 
     private const val MAX_CACHE_BYTES = 200L * 1024 * 1024
 

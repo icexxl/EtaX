@@ -46,8 +46,8 @@ android {
         minSdk = 34
         targetSdk = 37
         // EtaX 保持自己的单调版本序列，不采用上游日期版本号（跟随上游 4.0 大版本升级至 2.0.x）。
-        versionCode = 20001
-        versionName = "2.0.1"
+        versionCode = 20002
+        versionName = "2.0.2"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。

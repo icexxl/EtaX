@@ -182,10 +182,17 @@ fun AgentAppRoot(
         }
     }
     val currentHomeMode by rememberUpdatedState(homeMode)
+    val openClawStageVisible = homeMode == HomeMode.OPENCLAW && backStack.lastOrNull() == AppRoute.Home
+    LaunchedEffect(openClawStore, openClawStageVisible) {
+        openClawStore.setChatScreenVisible(openClawStageVisible)
+    }
     LaunchedEffect(openClawStore, homeMode) {
         if (homeMode == HomeMode.OPENCLAW) {
             openClawStore.setAppForeground(true)
             openClawStore.start()
+        } else if (openClawStore.config().isConfigured) {
+            // 切到模型对话时不再硬停 OpenClaw 监听，让进行中的回复或非 FCM 兜底轮询仍能弹消息提醒。
+            openClawStore.setAppForeground(false)
         } else {
             openClawStore.stop()
         }
