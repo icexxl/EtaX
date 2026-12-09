@@ -223,6 +223,15 @@ data class SetSessionThinkingResponse(
     val error: String? = null,
 )
 
+@Serializable
+data class PushTestResponse(
+    val ok: Boolean = false,
+    val sent: Int = 0,
+    val failed: Int = 0,
+    val reason: String? = null,
+    val error: String? = null,
+)
+
 /** 历史消息 → 本地消息模型。 */
 fun HistoryDto.toMessage(): OpenClawMessage? {
     val mapped = when (role) {

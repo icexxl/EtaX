@@ -121,6 +121,13 @@ interface OpenClawApi {
         token: String = "",
     ): Result<Unit> = Result.success(Unit)
 
+    /** 触发服务端向已注册设备发送一条高优先级 FCM 测试推送。 */
+    suspend fun testPush(
+        config: OpenClawConfig,
+        agentId: String? = null,
+        sessionKey: String? = null,
+    ): Result<PushTestResponse> = Result.failure(OpenClawClient.Failure.Http(404, "NOT_SUPPORTED"))
+
     /** 通过插件代理下载附件字节。 */
     suspend fun fetchMedia(config: OpenClawConfig, src: String): Result<ByteArray>
 
@@ -593,6 +600,60 @@ class OpenClawClient(
             body = payload.toRequestBody(JSON_MEDIA_TYPE),
             decode = {},
         )
+    }
+
+    override suspend fun testPush(
+        config: OpenClawConfig,
+        agentId: String?,
+        sessionKey: String?,
+    ): Result<PushTestResponse> = withContext(Dispatchers.IO) {
+        val base = config.normalizedBaseUrl()
+            ?: return@withContext Result.failure(
+                if (config.baseUrl.isBlank()) Failure.NotConfigured() else Failure.InvalidUrl(config.baseUrl),
+            )
+        val url = (base + "/plugins/eta/push/test").toHttpUrlOrNull()
+            ?: return@withContext Result.failure(Failure.InvalidUrl(base))
+        val payload = buildString {
+            append('{')
+            val fields = buildList {
+                agentId?.takeIf { it.isNotBlank() }?.let {
+                    add("\"agentId\":${json.encodeToString(kotlinx.serialization.serializer<String>(), it)}")
+                }
+                sessionKey?.takeIf { it.isNotBlank() }?.let {
+                    add("\"sessionKey\":${json.encodeToString(kotlinx.serialization.serializer<String>(), it)}")
+                }
+            }
+            append(fields.joinToString(","))
+            append('}')
+        }
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer ${config.token}")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        try {
+            client.newCall(request).execute().use { response ->
+                val text = response.body.string()
+                // 服务端在 NOT_CONFIGURED 等业务状态返回 HTTP 502 + PushTestResponse JSON，需解析并透传给 UI。
+                if (response.isSuccessful || response.code == 502) {
+                    runCatching { json.decodeFromString<PushTestResponse>(text) }
+                        .fold(
+                            onSuccess = { parsed -> Result.success(parsed) },
+                            onFailure = { decodeErr ->
+                                if (response.isSuccessful) {
+                                    Result.failure(Failure.Decode(decodeErr))
+                                } else {
+                                    Result.failure(Failure.Http(response.code, text.take(512)))
+                                }
+                            },
+                        )
+                } else {
+                    Result.failure(Failure.Http(response.code, text.take(512)))
+                }
+            }
+        } catch (io: IOException) {
+            Result.failure(Failure.Network(io))
+        }
     }
 
     private suspend fun <T> request(

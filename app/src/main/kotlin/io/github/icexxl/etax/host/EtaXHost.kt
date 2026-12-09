@@ -7,6 +7,7 @@ import android.content.Intent
 import com.google.firebase.messaging.FirebaseMessaging
 import io.github.icexxl.etax.channel.openclaw.OpenClawClient
 import io.github.icexxl.etax.channel.openclaw.OpenClawContextUsage
+import io.github.icexxl.etax.channel.openclaw.OpenClawFluidCloudBridge
 import io.github.icexxl.etax.channel.openclaw.OpenClawHomeStore
 import io.github.icexxl.etax.channel.openclaw.OpenClawNetworkMonitor
 import io.github.icexxl.etax.channel.openclaw.OpenClawNotifier
@@ -93,6 +94,12 @@ internal object EtaXHost {
     ): OpenClawNetworkMonitor = OpenClawNetworkMonitor(application) {
         store.onNetworkChanged()
     }.apply { start() }
+
+    fun createOpenClawFluidCloudBridge(
+        application: Application,
+        scope: CoroutineScope,
+        store: OpenClawHomeStore,
+    ): OpenClawFluidCloudBridge = OpenClawFluidCloudBridge(application, scope, store).apply { start() }
 
     fun OpenClawContextUsage.toUi(): AgentContextUsageUi = AgentContextUsageUi(
         contextTokens = contextTokens,

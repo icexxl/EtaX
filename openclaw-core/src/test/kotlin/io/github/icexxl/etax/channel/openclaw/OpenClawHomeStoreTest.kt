@@ -532,6 +532,55 @@ class OpenClawHomeStoreTest {
         fallbackStore.stop()
     }
 
+    @Test fun `uploadFiles stages multiple attachments serially and keeps active sse in background until reply`() {
+        api.enableSse = true
+        settings.saveBackgroundSleepEnabled(true)
+        val multiStore = OpenClawHomeStore(api, settings)
+        multiStore.attach(scope)
+        multiStore.start()
+        api.agentCalls.single().complete(
+            Result.success(AgentsResponse(agents = listOf(AgentDto("a")), defaultAgentId = "a")),
+        )
+        multiStore.syncPushToken("fcm-tok-multi")
+        val sessionKey = "agent:a:eta:direct:one"
+        api.sessionCalls.single().result.complete(
+            Result.success(SessionsResponse(sessions = listOf(session(agentId = "a", key = sessionKey)))),
+        )
+        val activeSse = api.sseCalls.last()
+        assertFalse(activeSse.cancelled)
+
+        val submitted = multiStore.uploadFiles(
+            items = listOf(
+                OpenClawUploadItem("img1.png", "image/png", byteArrayOf(1)),
+                OpenClawUploadItem("doc.pdf", "application/pdf", byteArrayOf(2)),
+            ),
+            caption = "一起分析",
+        )
+        assertTrue(submitted)
+        assertEquals(2, multiStore.state.value.messages.size)
+        assertEquals("一起分析", api.uploadPayloads[0].text)
+        api.uploadCalls[0].complete(Result.success(Unit))
+        assertEquals(2, api.uploadCalls.size)
+        assertEquals("", api.uploadPayloads[1].text)
+        api.uploadCalls[1].complete(Result.success(Unit))
+        assertFalse(multiStore.state.value.sending)
+        assertTrue(multiStore.state.value.isRunActive)
+
+        // 进行中任务切后台：保留 SSE 让流体云实时进度不断档
+        multiStore.setAppForeground(false)
+        assertFalse(activeSse.cancelled)
+
+        // 回复到达后自动收起 SSE 并回归省电休眠
+        activeSse.onEvent(
+            OpenClawSseEvent.Record(
+                OutboundRecord(seq = 20L, conversationId = sessionKey, role = "assistant", text = "两个附件已分析完毕"),
+            ),
+        )
+        assertTrue(activeSse.cancelled)
+        assertFalse(multiStore.state.value.isRunActive)
+        multiStore.stop()
+    }
+
     private fun session(agentId: String, key: String = "agent:$agentId:eta:direct:one") =
         SessionDto(sessionKey = key, agentId = agentId)
 }

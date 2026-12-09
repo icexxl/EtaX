@@ -2,10 +2,13 @@ package io.github.icexxl.etax.channel.openclaw
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.IOException
@@ -193,6 +196,82 @@ object OpenClawMedia {
             }
         }
         return launch(mime) || (mime != "*/*" && launch("*/*"))
+    }
+
+    /** 保存到本地相册（图片）或下载目录（其他文件），minSdk >= 34 无需额外存储权限。 */
+    suspend fun saveToDevice(
+        context: Context,
+        file: File,
+        displayName: String,
+        mime: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            val cleanName = sanitize(displayName)
+            val isImageFile = mime.startsWith("image/")
+            val collection = if (isImageFile) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            }
+            val relativePath = if (isImageFile) {
+                "${Environment.DIRECTORY_PICTURES}/EtaX"
+            } else {
+                "${Environment.DIRECTORY_DOWNLOADS}/EtaX"
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values)
+                ?: throw IOException("无法创建系统媒体条目")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { input -> input.copyTo(out) }
+                } ?: throw IOException("无法写入目标文件")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                if (isImageFile) "相册/EtaX" else "下载/EtaX"
+            } catch (error: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw error
+            }
+        }
+    }
+
+    /** 调起系统分享面板转发附件（微信 / QQ / 邮件等）。 */
+    fun share(
+        context: Context,
+        file: File,
+        mime: String,
+        displayName: String,
+    ): Boolean {
+        val uri = runCatching {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+        }.getOrNull() ?: return false
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime.ifBlank { "*/*" }
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, displayName)
+            clipData = ClipData.newRawUri(displayName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "分享 $displayName").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(chooser)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private const val MAX_CACHE_BYTES = 200L * 1024 * 1024

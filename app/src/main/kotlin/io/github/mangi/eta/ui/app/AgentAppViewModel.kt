@@ -23,8 +23,10 @@ internal class AgentAppViewModel(application: Application) : AndroidViewModel(ap
     val consoleStore = terminalHost.console
     val openClawStore = EtaXHost.createOpenClawStore(application, viewModelScope)
     private val openClawNetworkMonitor = EtaXHost.createNetworkMonitor(application, openClawStore)
+    private val openClawFluidCloudBridge = EtaXHost.createOpenClawFluidCloudBridge(application, viewModelScope, openClawStore)
 
     override fun onCleared() {
+        openClawFluidCloudBridge.stop()
         openClawNetworkMonitor.stop()
         openClawStore.stop()
         super.onCleared()

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Compress
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +72,7 @@ import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Check
+import top.yukonga.miuix.kmp.icon.glass.File
 import top.yukonga.miuix.kmp.icon.glass.More
 import top.yukonga.miuix.kmp.icon.glass.NewMessage
 import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
@@ -279,6 +281,8 @@ internal fun OpenClawTopBarHeader(
 internal fun OpenClawTopBarMenu(
     store: OpenClawHomeStore,
     onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit = {},
+    onExportMarkdown: () -> Unit = {},
     backdrop: Backdrop? = null,
     isCurrentRoute: Boolean = true,
 ) {
@@ -359,6 +363,24 @@ internal fun OpenClawTopBarMenu(
                     },
                 )
                 if (state.currentSessionKey != null) {
+                    GlassPopupItem(
+                        text = "搜索消息",
+                        icon = Icons.Rounded.Search,
+                        enabled = state.messages.isNotEmpty(),
+                        onClick = {
+                            show = false
+                            onOpenSearch()
+                        },
+                    )
+                    GlassPopupItem(
+                        text = "导出对话",
+                        icon = MiuixIcons.Glass.File,
+                        enabled = state.messages.isNotEmpty(),
+                        onClick = {
+                            show = false
+                            onExportMarkdown()
+                        },
+                    )
                     GlassPopupItem(
                         text = if (state.isCompacting) "正在压缩上下文…" else "压缩上下文",
                         icon = Icons.Rounded.Compress,

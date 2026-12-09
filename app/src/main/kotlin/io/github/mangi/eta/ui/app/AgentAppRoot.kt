@@ -76,7 +76,9 @@ import io.github.mangi.eta.ui.navigation.AppRoute
 import io.github.icexxl.etax.channel.openclaw.HomeMode
 import io.github.icexxl.etax.channel.openclaw.HomeModeStore
 import io.github.icexxl.etax.channel.openclaw.OpenClawChatScreen
+import io.github.icexxl.etax.channel.openclaw.OpenClawMarkdownExporter
 import io.github.icexxl.etax.channel.openclaw.OpenClawSettingsScreen
+import io.github.icexxl.etax.channel.openclaw.readableSessionLabel
 import io.github.icexxl.etax.channel.vscreen.VScreenBackend
 import io.github.icexxl.etax.channel.vscreen.VScreenSettingsScreen
 import io.github.icexxl.etax.channel.openclaw.OpenClawTopBarHeader
@@ -254,6 +256,50 @@ fun AgentAppRoot(
     var conversationExportTarget by remember { mutableStateOf<ConversationSummaryUi?>(null) }
     var messageDeleteTarget by remember { mutableStateOf<MessageMutationTarget?>(null) }
     var messageRegenerateTarget by remember { mutableStateOf<MessageMutationTarget?>(null) }
+    var pendingShareChoice by remember { mutableStateOf<IncomingShareRequest?>(null) }
+    var openClawIncomingShare by remember { mutableStateOf<IncomingShareRequest?>(null) }
+    var openClawSearchOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(homeMode, openClawState.currentSessionKey) {
+        if (homeMode != HomeMode.OPENCLAW) openClawSearchOpen = false
+    }
+    LaunchedEffect(openClawState.currentSessionKey) {
+        openClawSearchOpen = false
+    }
+    val openClawExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val snapshot = openClawStore.state.value
+        val sessionKey = snapshot.currentSessionKey ?: return@rememberLauncherForActivityResult
+        val agentName = snapshot.agents.firstOrNull { it.id == snapshot.currentAgentId }?.name
+            ?.takeIf { it.isNotBlank() }
+            ?: snapshot.currentAgentId.ifBlank { "OpenClaw" }
+        val sessionRaw = snapshot.sessions.firstOrNull { it.sessionKey == sessionKey }?.label?.ifBlank { sessionKey } ?: sessionKey
+        val sessionLabel = readableSessionLabel(sessionRaw)
+        uiScope.launch {
+            try {
+                val markdown = OpenClawMarkdownExporter.export(agentName, sessionLabel, snapshot.messages)
+                val output = context.contentResolver.openOutputStream(uri)
+                    ?: error(resources.getString(R.string.conversation_export_failed))
+                withContext(Dispatchers.IO) {
+                    output.use { it.write(markdown.toByteArray(Charsets.UTF_8)) }
+                }
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.conversation_exported),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.conversation_export_failed),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
     val conversationExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/markdown"),
     ) { uri ->
@@ -343,14 +389,18 @@ fun AgentAppRoot(
     LaunchedEffect(sharedContent) {
         val request = sharedContent ?: return@LaunchedEffect
         focusManager.clearFocus()
-        switchHomeMode(HomeMode.ETA)
         conversationPaneOpen = false
-        if (backStack.lastOrNull() != AppRoute.Home) {
-            navigator.popToHome()
-            navigationResetKey++
+        if (openClawStore.config().isConfigured) {
+            pendingShareChoice = request
+        } else {
+            switchHomeMode(HomeMode.ETA)
+            if (backStack.lastOrNull() != AppRoute.Home) {
+                navigator.popToHome()
+                navigationResetKey++
+            }
+            agentState.acceptSharedContent(request)
+            onSharedContentAccepted()
         }
-        agentState.acceptSharedContent(request)
-        onSharedContentAccepted()
     }
 
     fun pushRoute(
@@ -492,6 +542,21 @@ fun AgentAppRoot(
                     OpenClawTopBarMenu(
                         store = openClawStore,
                         onOpenSettings = { pushRoute(AppRoute.OpenClaw) },
+                        onOpenSearch = { openClawSearchOpen = true },
+                        onExportMarkdown = {
+                            val sessionKey = openClawState.currentSessionKey ?: return@OpenClawTopBarMenu
+                            val agentName = openClawState.agents.firstOrNull { it.id == openClawState.currentAgentId }?.name
+                                ?.takeIf { it.isNotBlank() }
+                                ?: openClawState.currentAgentId.ifBlank { "OpenClaw" }
+                            val sessionRaw = openClawState.sessions
+                                .firstOrNull { it.sessionKey == sessionKey }
+                                ?.label?.ifBlank { sessionKey }
+                                ?: sessionKey
+                            val sessionLabel = readableSessionLabel(sessionRaw)
+                            openClawExportLauncher.launch(
+                                OpenClawMarkdownExporter.defaultFileName(agentName, sessionLabel),
+                            )
+                        },
                         backdrop = backdrop,
                         isCurrentRoute = isCurrent,
                     )
@@ -543,6 +608,10 @@ fun AgentAppRoot(
                                 OpenClawChatScreen(
                                     store = openClawStore,
                                     topInset = shellPadding.calculateTopPadding(),
+                                    incomingShare = openClawIncomingShare,
+                                    onIncomingShareConsumed = { openClawIncomingShare = null },
+                                    searchOpen = openClawSearchOpen,
+                                    onCloseSearch = { openClawSearchOpen = false },
                                 )
                             } else {
                                 AgentHomeScreen(
@@ -1033,6 +1102,83 @@ fun AgentAppRoot(
     }
 
     val sceneBackdrop = currentGlassOverlayBackdrop()
+    var retainedShareChoice by remember { mutableStateOf<IncomingShareRequest?>(null) }
+    pendingShareChoice?.let { retainedShareChoice = it }
+    GlassDialog(
+        show = pendingShareChoice != null,
+        backdrop = sceneBackdrop,
+        title = "发送到哪里？",
+        summary = "检测到系统分享内容，选择要发往 OpenClaw 还是本地模型对话。",
+        onDismissRequest = {
+            pendingShareChoice = null
+            onSharedContentAccepted()
+        },
+        onDismissFinished = { if (pendingShareChoice == null) retainedShareChoice = null },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        ) {
+            GlassDialogButton(
+                onClick = {
+                    val target = retainedShareChoice
+                    pendingShareChoice = null
+                    if (target != null) {
+                        switchHomeMode(HomeMode.OPENCLAW)
+                        conversationPaneOpen = false
+                        if (backStack.lastOrNull() != AppRoute.Home) {
+                            navigator.popToHome()
+                            navigationResetKey++
+                        }
+                        openClawIncomingShare = target
+                    }
+                    onSharedContentAccepted()
+                },
+                role = if (homeMode == HomeMode.OPENCLAW) {
+                    GlassDialogButtonRole.Primary
+                } else {
+                    GlassDialogButtonRole.Normal
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "发送到 OpenClaw",
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            GlassDialogButton(
+                onClick = {
+                    val target = retainedShareChoice
+                    pendingShareChoice = null
+                    if (target != null) {
+                        switchHomeMode(HomeMode.ETA)
+                        if (backStack.lastOrNull() != AppRoute.Home) {
+                            navigator.popToHome()
+                            navigationResetKey++
+                        }
+                        agentState.acceptSharedContent(target)
+                    }
+                    onSharedContentAccepted()
+                },
+                role = if (homeMode != HomeMode.OPENCLAW) {
+                    GlassDialogButtonRole.Primary
+                } else {
+                    GlassDialogButtonRole.Normal
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "发送到模型对话",
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
     var retainedNotice by remember { mutableStateOf<String?>(null) }
     characterStore.notice?.let { retainedNotice = it }
     GlassDialog(

@@ -85,6 +85,7 @@ internal fun OpenClawSettingsScreen(
     var agents by remember { mutableStateOf<List<AgentDto>>(emptyList()) }
     var selected by remember { mutableStateOf(settings.visibleAgentIds().toSet()) }
     var testing by remember { mutableStateOf(false) }
+    var testingFcmPush by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusOk by remember { mutableStateOf(true) }
@@ -296,6 +297,54 @@ internal fun OpenClawSettingsScreen(
                                         if (posted) "已发送测试通知" else "通知渠道被系统关闭，请检查系统通知设置",
                                         Toast.LENGTH_SHORT,
                                     ).show()
+                                }
+                            },
+                        )
+                    },
+                )
+                BasicComponent(
+                    title = "测试服务端 FCM 推送",
+                    summary = "通过网关向 Google FCM 发送真实推送，验证后台离线唤醒链路",
+                    startAction = { OpenClawSettingsIcon(Icons.Rounded.NotificationsActive) },
+                    enabled = !testingFcmPush,
+                    endActions = {
+                        TextButton(
+                            text = if (testingFcmPush) "发送中…" else "真推测试",
+                            enabled = !testingFcmPush,
+                            onClick = {
+                                val config = currentConfig()
+                                if (!config.isConfigured) {
+                                    Toast.makeText(context, "请先填写 Gateway 地址和 Token", Toast.LENGTH_SHORT).show()
+                                    return@TextButton
+                                }
+                                testingFcmPush = true
+                                scope.launch {
+                                    client.testPush(config, agentId = loaded.agentId.takeIf { it.isNotBlank() }).fold(
+                                        onSuccess = { resp ->
+                                            val tip = when {
+                                                resp.ok && resp.sent > 0 ->
+                                                    "服务端 FCM 推送已发出（${resp.sent} 台设备），请留意手机通知"
+                                                resp.reason == "NOT_CONFIGURED" ->
+                                                    "服务端未配置 fcm-service-account.json"
+                                                resp.reason == "NO_TOKENS" ->
+                                                    "服务端暂无已注册设备 Token，请先保存连接"
+                                                else ->
+                                                    "FCM 推送失败：${resp.error ?: resp.reason ?: "未知原因"}"
+                                            }
+                                            Toast.makeText(context, tip, Toast.LENGTH_LONG).show()
+                                        },
+                                        onFailure = { failure ->
+                                            val msg = when (failure) {
+                                                is OpenClawClient.Failure.Http -> when (failure.code) {
+                                                    404 -> "当前渠道插件版本不支持 FCM 推送测试（需 0.8.0+）"
+                                                    else -> "FCM 推送请求失败（HTTP ${failure.code}）"
+                                                }
+                                                else -> "FCM 推送测试失败：${failure.message ?: "网络异常"}"
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        },
+                                    )
+                                    testingFcmPush = false
                                 }
                             },
                         )

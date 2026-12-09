@@ -75,7 +75,7 @@ internal fun thinkingShortLabel(level: String?): String {
     return OpenClawThinkingOptions.firstOrNull { it.value == norm }?.shortLabel ?: norm
 }
 
-/** 助手回复内可折叠的思考过程块（流式阶段自动展开，完成后支持点击收起/展开）。 */
+/** 助手回复内可折叠的思考过程块（默认折叠，与工具调用条一致；点击可展开/收起）。 */
 @Composable
 internal fun OpenClawReasoningBlock(
     reasoning: String,
@@ -83,7 +83,7 @@ internal fun OpenClawReasoningBlock(
     modifier: Modifier = Modifier,
 ) {
     if (reasoning.isBlank()) return
-    var expanded by remember(streaming) { mutableStateOf(streaming) }
+    var expanded by remember { mutableStateOf(false) }
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val ink = MiuixTheme.colorScheme.onSurface
     val cardBg = ink.copy(alpha = if (isDark) 0.06f else 0.04f)

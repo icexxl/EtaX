@@ -104,12 +104,17 @@ internal class AgentExecutionService : Service() {
         conversationId: String,
         archivedSource: String,
         archivedKey: String,
+        openClawSessionKey: String = "",
         requestCode: Int = 0,
     ): PendingIntent {
         val openIntent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .apply {
                 when {
+                    openClawSessionKey.isNotBlank() -> {
+                        action = MainActivity.ACTION_OPEN_OPENCLAW_SESSION
+                        putExtra(MainActivity.EXTRA_OPENCLAW_SESSION, openClawSessionKey)
+                    }
                     conversationId.isNotBlank() -> {
                         action = MainActivity.ACTION_OPEN_CONVERSATION_ID
                         putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationId)
@@ -131,10 +136,14 @@ internal class AgentExecutionService : Service() {
 
     private fun notification(): Notification {
         val status = runStatus
+        val ocStatus = openClawStatus
         val completion = completionState
-        // 活跃任务优先；无活跃任务且处于完成态宽限窗口时，在流体云胶囊展示“已完成”与回答摘要。
-        if (status == null && completion != null) {
+        // 活跃任务优先（本地模型任务 > OpenClaw 渠道任务）；无活跃任务且处于完成态宽限窗口时展示“已完成”与回答摘要。
+        if (status == null && ocStatus == null && completion != null) {
             return buildCompletionCapsuleNotification(completion)
+        }
+        if (status == null && ocStatus != null) {
+            return buildOpenClawCapsuleNotification(ocStatus)
         }
 
         val conversationIdSnapshot = currentConversationId
@@ -143,7 +152,12 @@ internal class AgentExecutionService : Service() {
         val startedAtSnapshot = currentStartedAtEpochMs
         val detailSnapshot = currentDetailText
 
-        val open = buildOpenPendingIntent(conversationIdSnapshot, archivedSourceSnapshot, archivedKeySnapshot, 0)
+        val open = buildOpenPendingIntent(
+            conversationId = conversationIdSnapshot,
+            archivedSource = archivedSourceSnapshot,
+            archivedKey = archivedKeySnapshot,
+            requestCode = 0,
+        )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, AgentExecutionService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -195,12 +209,59 @@ internal class AgentExecutionService : Service() {
         return builder.build()
     }
 
+    private fun buildOpenClawCapsuleNotification(status: AgentOverlayStatus): Notification {
+        val agentLabel = openClawAgentName.ifBlank { "OpenClaw" }
+        val sessionSnapshot = openClawSessionKey
+        val startedAtSnapshot = openClawStartedAtEpochMs
+        val detailSnapshot = openClawDetailText
+        val open = buildOpenPendingIntent(
+            conversationId = "",
+            archivedSource = "",
+            archivedKey = "",
+            openClawSessionKey = sessionSnapshot,
+            requestCode = 5,
+        )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, AgentExecutionService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val headline = "$agentLabel · ${status.localizedText(resources)}"
+        val builder = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(headline)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_open), open).build())
+            .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_stop), stop).build())
+        if (detailSnapshot.isNotBlank()) {
+            builder.setContentText(detailSnapshot)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            builder
+                .setStyle(Notification.BigTextStyle().bigText(detailSnapshot))
+                .setShortCriticalText(status.shortText())
+            if (startedAtSnapshot > 0L) {
+                builder
+                    .setWhen(startedAtSnapshot)
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+            }
+            builder.extras.putBoolean("android.requestPromotedOngoing", true)
+        }
+        return builder.build()
+    }
+
     private fun buildCompletionCapsuleNotification(completion: CompletionState): Notification {
         val open = buildOpenPendingIntent(
-            completion.conversationId,
-            completion.archivedSource,
-            completion.archivedKey,
-            2,
+            conversationId = completion.conversationId,
+            archivedSource = completion.archivedSource,
+            archivedKey = completion.archivedKey,
+            openClawSessionKey = completion.openClawSessionKey,
+            requestCode = 2,
         )
         val dismiss = PendingIntent.getService(
             this,
@@ -208,9 +269,11 @@ internal class AgentExecutionService : Service() {
             Intent(this, AgentExecutionService::class.java).setAction(ACTION_DISMISS_COMPLETION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val title = getString(
-            if (completion.success) R.string.execution_completed_title else R.string.execution_failed_title,
-        )
+        val title = completion.customTitle.ifBlank {
+            getString(
+                if (completion.success) R.string.execution_completed_title else R.string.execution_failed_title,
+            )
+        }
         val chip = getString(
             if (completion.success) R.string.execution_chip_completed else R.string.execution_chip_failed,
         )
@@ -254,9 +317,12 @@ internal class AgentExecutionService : Service() {
         val conversationId: String,
         val archivedSource: String,
         val archivedKey: String,
+        val openClawSessionKey: String = "",
+        val customTitle: String = "",
     )
 
     companion object {
+        const val OPENCLAW_LEASE_ID = "openclaw-run"
         private const val CHANNEL = "eta_execution"
         private const val COMPLETION_CHANNEL = "eta_execution_completion"
         private const val NOTIFICATION_ID = 1107
@@ -284,6 +350,13 @@ internal class AgentExecutionService : Service() {
         private var suppressLiveUpdate: Boolean = false
         private var publishedSignature: String? = null
         private var lastDetailPublishUptimeMs: Long = 0L
+        private var openClawStatus: AgentOverlayStatus? = null
+        private var openClawAgentName: String = ""
+        private var openClawSessionKey: String = ""
+        private var openClawDetailText: String = ""
+        private var openClawStartedAtEpochMs: Long = 0L
+        private var openClawSignature: String? = null
+        private var lastOpenClawDetailPublishUptimeMs: Long = 0L
         private var completionState: CompletionState? = null
         private val completionTimeoutRunnable = Runnable { dismissCompletionOnMain() }
 
@@ -352,6 +425,52 @@ internal class AgentExecutionService : Service() {
         }
 
         /**
+         * OpenClaw 渠道任务状态，供流体云胶囊在本地模型任务空闲时展示（严格让位于本地 Agent run）。
+         */
+        fun updateOpenClawStatus(
+            context: Context,
+            status: AgentOverlayStatus?,
+            agentName: String = "",
+            sessionKey: String = "",
+            startedAtEpochMs: Long = 0L,
+            detailText: String = "",
+        ) {
+            mainHandler.post {
+                if (status == null && completionState != null) {
+                    openClawStatus = null
+                    return@post
+                }
+                if (status != null && completionState != null) {
+                    clearCompletionStateOnMain()
+                }
+                val normalizedDetail = compactPreview(detailText)
+                val previousDetail = openClawDetailText
+                openClawStatus = status
+                openClawAgentName = agentName
+                openClawSessionKey = sessionKey
+                openClawStartedAtEpochMs = startedAtEpochMs
+                openClawDetailText = normalizedDetail
+                if (runStatus != null) {
+                    openClawSignature = null
+                    return@post
+                }
+                val statusLabel = status?.localizedText(context.resources).orEmpty()
+                val signature = "$agentName|$sessionKey|$statusLabel|${status != null}"
+                val now = SystemClock.uptimeMillis()
+                val detailReadyToRefresh = status != null &&
+                    normalizedDetail.isNotBlank() &&
+                    normalizedDetail != previousDetail &&
+                    now - lastOpenClawDetailPublishUptimeMs >= DETAIL_REFRESH_THROTTLE_MS
+                if (signature == openClawSignature && !detailReadyToRefresh) return@post
+                openClawSignature = signature
+                if (normalizedDetail.isNotBlank()) {
+                    lastOpenClawDetailPublishUptimeMs = now
+                }
+                instance?.takeIf { it.foregroundActive }?.refreshNotification()
+            }
+        }
+
+        /**
          * 任务完成时无缝将流体云胶囊切到“已完成/已失败”并保留回答摘要一小段时间，
          * 避免回答刚出来胶囊就瞬间消失；后台完成时额外发出可点击的普通完成通知。
          */
@@ -362,13 +481,22 @@ internal class AgentExecutionService : Service() {
             conversationId: String = "",
             archivedSource: String = "",
             archivedKey: String = "",
+            openClawSessionKey: String = "",
+            customTitle: String = "",
             isAppForeground: Boolean = false,
+            postShadeNotification: Boolean = true,
         ) {
             val appContext = context.applicationContext
             val cleanPreview = compactPreview(preview)
             // 先占住完成宽限租约，再由调用方释放 run 租约，保证流体云胶囊从“回答中”平滑过渡到“已完成”不闪断。
             val held = leases.acquire(COMPLETION_LEASE_ID, allowBoundFallback = true) {}
             mainHandler.post {
+                if (openClawSessionKey.isNotBlank() && runStatus != null) {
+                    AgentExecutionService.openClawStatus = null
+                    openClawSignature = null
+                    leases.release(COMPLETION_LEASE_ID)
+                    return@post
+                }
                 mainHandler.removeCallbacks(completionTimeoutRunnable)
                 completionState = CompletionState(
                     success = success,
@@ -376,11 +504,16 @@ internal class AgentExecutionService : Service() {
                     conversationId = conversationId,
                     archivedSource = archivedSource,
                     archivedKey = archivedKey,
+                    openClawSessionKey = openClawSessionKey,
+                    customTitle = customTitle,
                 )
                 runStatus = null
                 activeRunCount = 0
                 currentDetailText = ""
                 publishedSignature = null
+                AgentExecutionService.openClawStatus = null
+                openClawDetailText = ""
+                openClawSignature = null
                 if (held && instance == null) {
                     runCatching {
                         appContext.startForegroundService(Intent(appContext, AgentExecutionService::class.java))
@@ -390,7 +523,7 @@ internal class AgentExecutionService : Service() {
                 }
                 val holdMs = if (isAppForeground) FOREGROUND_COMPLETION_HOLD_MS else BACKGROUND_COMPLETION_HOLD_MS
                 mainHandler.postDelayed(completionTimeoutRunnable, holdMs)
-                if (!isAppForeground) {
+                if (!isAppForeground && postShadeNotification) {
                     postShadeCompletionNotification(
                         context = appContext,
                         success = success,

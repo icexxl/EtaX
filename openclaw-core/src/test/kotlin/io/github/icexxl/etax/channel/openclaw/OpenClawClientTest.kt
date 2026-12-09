@@ -5,6 +5,7 @@ import java.net.InetSocketAddress
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,6 +50,22 @@ class OpenClawClientTest {
             seen["inbound.auth"] = exchange.requestHeaders.getFirst("Authorization").orEmpty()
             if (!requireAuth(exchange)) return@createContext
             respond(exchange, 202, """{"ok":true,"accepted":true,"messageId":"m1"}""")
+        }
+        server.createContext("/plugins/eta/push/test") { exchange ->
+            lastBody = exchange.requestBody.readBytes().decodeToString()
+            if (!requireAuth(exchange)) return@createContext
+            when {
+                lastBody.contains("unconfigured") -> respond(
+                    exchange,
+                    502,
+                    """{"ok":false,"sent":0,"failed":0,"reason":"NOT_CONFIGURED"}""",
+                )
+                else -> respond(
+                    exchange,
+                    200,
+                    """{"ok":true,"sent":1,"failed":0}""",
+                )
+            }
         }
         server.start()
         config = OpenClawConfig(
@@ -115,6 +132,19 @@ class OpenClawClientTest {
         val result = OpenClawClient().health(OpenClawConfig(baseUrl = "not-a-url", token = "x"))
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is OpenClawClient.Failure.InvalidUrl)
+    }
+
+    @Test
+    fun `testPush parses 200 success and 502 NOT_CONFIGURED business payload`() = runBlocking {
+        val okResult = OpenClawClient().testPush(config, agentId = "main")
+        assertTrue(okResult.isSuccess)
+        assertTrue(okResult.getOrThrow().ok)
+        assertEquals(1, okResult.getOrThrow().sent)
+
+        val unconfiguredResult = OpenClawClient().testPush(config, agentId = "unconfigured")
+        assertTrue(unconfiguredResult.isSuccess)
+        assertFalse(unconfiguredResult.getOrThrow().ok)
+        assertEquals("NOT_CONFIGURED", unconfiguredResult.getOrThrow().reason)
     }
 
     /** 与插件一致：每个端点都校验 Bearer Token。 */

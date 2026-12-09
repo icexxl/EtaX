@@ -22,6 +22,13 @@ data class OpenClawContextUsage(
     val estimatedCostUsd: Double? = null,
 )
 
+/** 待上传附件条目（支持批量顺序上传）。 */
+data class OpenClawUploadItem(
+    val name: String,
+    val mime: String,
+    val bytes: ByteArray,
+)
+
 /**
  * 主界面 OpenClaw 模式的状态机。
  *
@@ -539,16 +546,19 @@ class OpenClawHomeStore(
         streamPollJob = null
     }
 
-    /** 前后台切换：前台走单连接 SSE；后台仅在 FCM 已就绪且无进行中回复时彻底休眠，否则保持低频 /pull 兜底提醒。 */
+    /** 前后台切换：前台走单连接 SSE；若任务进行中切后台则保留 SSE 给流体云实时进度，空闲且 FCM 已就绪时休眠停轮询。 */
     fun setAppForeground(foreground: Boolean) {
         activeForegroundSessionKey = if (foreground && chatScreenVisible) _state.value.currentSessionKey else null
         if (appForeground == foreground) return
         appForeground = foreground
         if (!foreground) {
-            cancelSse()
             if (canBackgroundSleep()) {
+                cancelSse()
                 stopPollingJobs()
                 return
+            }
+            if (!(_state.value.isRunActive || _state.value.sending)) {
+                cancelSse()
             }
         }
         setPollingEnabled(true)
@@ -889,7 +899,16 @@ class OpenClawHomeStore(
                         liveCompacting = false,
                         statusBanner = "已请求中止当前任务",
                     )
-                    loadSessions()
+                    if (!appForeground) {
+                        cancelSse()
+                        if (canBackgroundSleep()) {
+                            stopPollingJobs()
+                        } else {
+                            ensureJobs()
+                        }
+                    } else {
+                        loadSessions()
+                    }
                 },
                 onFailure = { failure ->
                     if (requestGeneration != generation) return@fold
@@ -1157,31 +1176,70 @@ class OpenClawHomeStore(
         }
     }
 
-    /** 上传附件给当前会话对应的 OpenClaw 会话。 */
-    fun uploadFile(name: String, mime: String, bytes: ByteArray, caption: String = ""): Boolean {
+    /** 上传单个附件给当前会话。 */
+    fun uploadFile(name: String, mime: String, bytes: ByteArray, caption: String = ""): Boolean =
+        uploadFiles(listOf(OpenClawUploadItem(name = name, mime = mime, bytes = bytes)), caption = caption)
+
+    /** 批量上传多个附件给当前会话（首条携带文本说明，串行上传并独立支持失败重试）。 */
+    fun uploadFiles(items: List<OpenClawUploadItem>, caption: String = ""): Boolean {
+        if (items.isEmpty()) return false
         val sessionKey = _state.value.currentSessionKey ?: return false
         val config = config()
         if (!config.isConfigured) {
             _state.value = _state.value.copy(error = "请先在设置里填写 Gateway 地址与 Token")
             return false
         }
-        if (scope == null || _state.value.sending) return false
+        val activeScope = scope ?: return false
+        if (_state.value.sending) return false
         primed = true
-        val localId = "local-up-" + UUID.randomUUID()
-        appendMessages(
-            listOf(
-                OpenClawMessage(
-                    id = localId,
-                    conversationId = sessionKey,
-                    role = OpenClawMessage.Role.USER,
-                    text = caption,
-                    timestamp = System.currentTimeMillis(),
-                    mediaName = name,
-                    pending = true,
-                ),
-            ),
-        )
-        uploadOptimistic(sessionKey, localId, name, mime, bytes, caption, config)
+        val now = System.currentTimeMillis()
+        val staged = items.mapIndexed { index, item ->
+            val itemCaption = if (index == 0) caption else ""
+            val localId = "local-up-" + UUID.randomUUID()
+            val message = OpenClawMessage(
+                id = localId,
+                conversationId = sessionKey,
+                role = OpenClawMessage.Role.USER,
+                text = itemCaption,
+                timestamp = now + index,
+                mediaName = item.name,
+                pending = true,
+            )
+            Triple(localId, item, itemCaption) to message
+        }
+        appendMessages(staged.map { it.second })
+
+        val requestGeneration = generation
+        runningSince = System.currentTimeMillis()
+        _state.value = _state.value.copy(sending = true, running = true, error = null)
+        activeScope.launch {
+            var anySuccess = false
+            var lastError: String? = null
+            for ((meta, _) in staged) {
+                val (localId, item, itemCaption) = meta
+                client.uploadMedia(config.copy(conversationId = sessionKey), item.name, item.mime, itemCaption, item.bytes).fold(
+                    onSuccess = {
+                        anySuccess = true
+                        if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@fold
+                        failedUploads.remove(localId)
+                        updateOptimistic(localId, failed = false)
+                    },
+                    onFailure = { failure ->
+                        lastError = failure.message ?: "上传失败"
+                        if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@fold
+                        failedUploads[localId] = UploadRetry(item.mime, item.bytes)
+                        updateOptimistic(localId, failed = true)
+                    },
+                )
+            }
+            if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@launch
+            if (!anySuccess) runningSince = 0L
+            _state.value = _state.value.copy(
+                sending = false,
+                running = anySuccess,
+                error = lastError,
+            )
+        }
         return true
     }
 
@@ -1304,6 +1362,7 @@ class OpenClawHomeStore(
 
     private fun ensureJobs() {
         if (!pollingEnabled) return
+        val activeRun = _state.value.isRunActive || _state.value.sending
         if (!appForeground && canBackgroundSleep()) return
         val activeScope = scope ?: return
         if (sessionPollJob?.isActive != true && appForeground) {
@@ -1319,7 +1378,7 @@ class OpenClawHomeStore(
                 }
             }
         }
-        if (appForeground && sseSupported) {
+        if ((appForeground || activeRun) && sseSupported) {
             if (sseJob?.isActive != true) {
                 sseJob = activeScope.launch { runSseLoop() }
             }
@@ -1337,7 +1396,7 @@ class OpenClawHomeStore(
     private suspend fun runSseLoop() {
         val activeScope = scope ?: return
         var backoffMs = 800L
-        while (activeScope.isActive && appForeground && sseSupported) {
+        while (activeScope.isActive && (appForeground || _state.value.isRunActive || _state.value.sending) && sseSupported) {
             syncConnection()
             val config = config()
             val requestGeneration = generation
@@ -1734,9 +1793,14 @@ class OpenClawHomeStore(
                         markUnread = !appForeground || !chatScreenVisible,
                     )
                 }
-                // 进行中的后台回复送达并弹出提醒后，若 FCM 已就绪则自动回到休眠省电状态。
-                if (!appForeground && canBackgroundSleep()) {
-                    stopPollingJobs()
+                // 进行中的后台回复送达并弹出提醒后，收起后台 SSE；若 FCM 已就绪则自动回到休眠省电，否则回落低频 /pull。
+                if (!appForeground) {
+                    cancelSse()
+                    if (canBackgroundSleep()) {
+                        stopPollingJobs()
+                    } else {
+                        ensureJobs()
+                    }
                 }
             }
         }
