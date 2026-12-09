@@ -9,6 +9,15 @@ import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.ui.components.RoleplayChatUi
 
 @Immutable
+internal data class PendingConfirmationChatUi(
+    val runId: String,
+    val requestId: String,
+    val actionSummary: String,
+    val reason: String,
+    val packageName: String = "",
+)
+
+@Immutable
 internal data class AgentChatUiState(
     val messages: List<AgentChatMessageUi>,
     val history: List<AgentModelClient.ConversationMessage> = emptyList(),
@@ -17,6 +26,7 @@ internal data class AgentChatUiState(
     val input: String,
     val isStreaming: Boolean,
     val isCompacting: Boolean = false,
+    val pendingConfirmation: PendingConfirmationChatUi? = null,
     val thinkingEnabled: Boolean,
     val reasoningEffort: ReasoningEffort = ReasoningEffort.fromLegacy(thinkingEnabled),
     val availableReasoningEfforts: List<ReasoningEffort> = emptyList(),

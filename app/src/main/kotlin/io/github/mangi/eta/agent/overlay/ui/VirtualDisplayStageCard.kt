@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -165,8 +166,20 @@ internal fun VirtualDisplayStageSection(
         // ── 画廊留白内衬画布（Concentric 18.dp Corner） ────────────────────
         Box(
             modifier = Modifier
-                .height(StageCanvasHeight)
-                .aspectRatio(snapshot.aspectRatio, matchHeightConstraintsFirst = true)
+                .fillMaxWidth()
+                .height(StageCanvasHeight),
+            contentAlignment = Alignment.Center,
+        ) {
+        val ratio = snapshot.aspectRatio
+        Box(
+            modifier = Modifier
+                .then(
+                    if (ratio > 0.82f) {
+                        Modifier.fillMaxWidth().aspectRatio(ratio)
+                    } else {
+                        Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                    },
+                )
                 .clip(frameShape)
                 .background(MiuixTheme.colorScheme.surfaceContainerHigh)
                 .border(width = 0.75.dp, color = borderColor, shape = frameShape)
@@ -242,6 +255,7 @@ internal fun VirtualDisplayStageSection(
                 effect = snapshot.touchEffect,
                 accent = accent,
             )
+        }
         }
 
         Spacer(Modifier.height(10.dp))

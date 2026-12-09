@@ -4,6 +4,16 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.Display
+import io.github.icexxl.etax.enhance.batch.BatchStepRunner
+import io.github.icexxl.etax.enhance.batch.UntilWait
+import io.github.icexxl.etax.enhance.knowledge.BuiltinKnowledgeStore
+import io.github.icexxl.etax.enhance.knowledge.RunKnowledgeInjector
+import io.github.icexxl.etax.enhance.pace.GesturePacing
+import io.github.icexxl.etax.enhance.pace.OperationPace
+import io.github.icexxl.etax.enhance.pace.OutwardPacing
+import io.github.icexxl.etax.enhance.pace.TypingPacing
+import io.github.icexxl.etax.enhance.vscreen.MainScreenSpillWatcher
+import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootShellDeviceController
 import io.github.mangi.eta.agent.model.AgentScreenObservationContract
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -42,22 +52,46 @@ internal class GuiInteractionTools(
     private val setActiveDisplayId: (Int) -> Unit,
     private val isClosed: () -> Boolean,
     private val checkCancellation: () -> Unit,
+    private val hasPendingSteering: () -> Boolean = { false },
+    private val knowledgeInjector: RunKnowledgeInjector? = null,
+    private val paymentInterceptor: io.github.icexxl.etax.enhance.safety.PaymentConfirmationInterceptor? = null,
 ) {
 
     private val publishedObservation = AtomicReference(PublishedObservation())
+    private val pendingSpillWatch = AtomicReference<Pair<Int, MainScreenSpillWatcher.WatchToken>?>(null)
+    private val outwardPacings = HashMap<OperationPace, OutwardPacing>()
+
+    private fun outwardPacingFor(pace: OperationPace): OutwardPacing = synchronized(outwardPacings) {
+        outwardPacings.getOrPut(pace) { OutwardPacing.forPace(pace) }
+    }
+
+    private fun armSpillWatch(displayId: Int) {
+        if (pendingSpillWatch.get() != null) return
+        if (!VirtualDisplayController.isShellDisplay(displayId)) return
+        val token = MainScreenSpillWatcher.arm(displayId) ?: return
+        pendingSpillWatch.compareAndSet(null, displayId to token)
+    }
 
     fun clearObservation() {
         publishedObservation.set(PublishedObservation())
+        pendingSpillWatch.set(null)
     }
 
     fun matchesGeneration(generation: Long): Boolean =
         publishedObservation.get().generation == generation
 
     fun observeScreen(args: JSONObject, generation: Long?): AgentModelClient.ToolResult {
+        val stepTimer = io.github.icexxl.etax.enhance.usage.StepTimer.start("observe_screen")
         clearObservation()
         val startedAt = SystemClock.elapsedRealtime()
         val options = AgentScreenObservationContract.resolve(args)
         val displayId = currentActiveDisplayId()
+        val currentPkg = AgentAccessibilityService.current()?.currentPackageName(displayId)
+        io.github.icexxl.etax.enhance.safety.AppAccessGate.checkPackageToolResult(currentPkg, "observe_screen")
+            ?.let {
+                stepTimer.finish()
+                return it
+            }
         val observation = screenObservationProvider?.invoke(options)
             ?: deviceController.observe(
                 includeScreenshot = options.includeScreenshot,
@@ -65,6 +99,7 @@ internal class GuiInteractionTools(
                 maxNodes = options.maxNodes,
                 displayId = displayId,
             )
+        stepTimer.mark("observe")
         publishObservation(
             PublishedObservation(
                 elements = observation.elementObservation,
@@ -72,6 +107,7 @@ internal class GuiInteractionTools(
                 generation = generation.takeIf { JSONObject(observation.content).optBoolean("ok") },
             ),
         )
+        stepTimer.finish()
         logger.debug {
             "Agent local tool action=observe_screen outcome=completed " +
                 "display=$displayId observation=${observation.elementObservation?.id} " +
@@ -92,9 +128,29 @@ internal class GuiInteractionTools(
      */
     fun afterAction(raw: String): AgentModelClient.ToolResult {
         checkCancellation()
+        val spillEntry = pendingSpillWatch.getAndSet(null)
         val result = runCatching { JSONObject(raw) }.getOrNull()
         if (result == null || !result.optBoolean("ok")) return AgentModelClient.ToolResult(raw)
+        if (spillEntry != null) {
+            runCatching {
+                MainScreenSpillWatcher.inspectAndResolve(
+                    context = context,
+                    virtualDisplayId = spillEntry.first,
+                    token = spillEntry.second,
+                )?.applyToJson(result)
+            }
+        }
+        val stepTimer = io.github.icexxl.etax.enhance.usage.StepTimer.start("after_action")
         val before = publishedObservation.get().elements
+        val afterJson = observeAfterInternal(before)
+        stepTimer.finish()
+        result.put("after", afterJson)
+        return AgentModelClient.ToolResult(result.toString())
+    }
+
+    private fun observeAfterInternal(
+        before: RootShellDeviceController.ElementObservation?,
+    ): JSONObject {
         val after = runCatching {
             val displayId = currentActiveDisplayId()
             screenObservationProvider?.invoke(AFTER_ACTION_OPTIONS)
@@ -121,29 +177,69 @@ internal class GuiInteractionTools(
                 elementObservation = null,
             )
         }
+        val afterObj = runCatching { JSONObject(after.content) }.getOrNull()
+        if (afterObj?.optString("code") == io.github.icexxl.etax.enhance.safety.AppAccessGate.CODE_APP_ACCESS_DENIED) {
+            clearObservation()
+            return afterObj
+        }
         // 新快照取代动作前的快照：旧 index 在界面变化后本就不可靠，继续保留只会让模型误用。
         publishObservation(
             if (after.elementObservation == null) PublishedObservation()
             else publishedObservation.get().copy(elements = after.elementObservation, coordinateSpace = after.coordinateSpace),
         )
-        result.put("after", AgentAfterActionSummary.build(before, after))
-        return AgentModelClient.ToolResult(result.toString())
+        return AgentAfterActionSummary.build(before, after)
+    }
+
+    private fun effectivePace(): OperationPace {
+        val base = OperationPace.current(context)
+        val pkg = publishedObservation.get().elements?.packageName
+        val store = runCatching { BuiltinKnowledgeStore.fromAssets(context) }.getOrNull()
+        return OperationPace.effectiveForPackage(base, pkg, store)
+    }
+
+    private fun sleepWithCancel(durationMs: Long) {
+        if (durationMs <= 0L) return
+        var left = durationMs
+        while (left > 0L) {
+            checkCancellation()
+            if (hasPendingSteering()) return
+            val slice = left.coerceAtMost(50L)
+            SystemClock.sleep(slice)
+            left -= slice
+        }
+        checkCancellation()
     }
 
     fun tap(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
-        val point = convertPoint(
+        val rawPoint = convertPoint(
             x = args.getInt("x"),
             y = args.getInt("y"),
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
+        guardClickAction(action = "tap", displayId = displayId, screenPoint = rawPoint)?.let { return it }
+        armSpillWatch(displayId)
+        val pace = effectivePace()
+        val pacing = GesturePacing.forPace(pace)
+        val point = if (pacing.paced) {
+            val (px, py) = pacing.near(rawPoint.x, rawPoint.y)
+            val (w, h) = deviceController.screenDimensions(displayId)
+            ScreenPoint(px.coerceIn(0, (w - 1).coerceAtLeast(0)), py.coerceIn(0, (h - 1).coerceAtLeast(0)))
+        } else {
+            rawPoint
+        }
+        sleepWithCancel(pacing.approach())
         return clearOverlay(displayId, point) {
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
             }
             showTap(point.x, point.y, displayId)
-            deviceController.tap(point.x, point.y, displayId)
+            if (pacing.paced) {
+                deviceController.tapWithHold(point.x, point.y, pacing.press(), displayId)
+            } else {
+                deviceController.tap(point.x, point.y, displayId)
+            }
         }
     }
 
@@ -156,16 +252,38 @@ internal class GuiInteractionTools(
         val coordinateSpace = args.optString("coordinate_space")
         val first = convertPoint(x1, y1, coordinateSpace, displayId)
         val second = convertPoint(x2, y2, coordinateSpace, displayId)
-        val point = ScreenPoint(
+        val centerPoint = ScreenPoint(
             x = ((first.x.toLong() + second.x.toLong()) / 2L).toInt(),
             y = ((first.y.toLong() + second.y.toLong()) / 2L).toInt(),
         )
+        guardClickAction(action = "tap_area", displayId = displayId, screenPoint = centerPoint)?.let { return it }
+        armSpillWatch(displayId)
+        val pace = effectivePace()
+        val pacing = GesturePacing.forPace(pace)
+        val left = minOf(first.x, second.x)
+        val top = minOf(first.y, second.y)
+        val right = maxOf(first.x, second.x)
+        val bottom = maxOf(first.y, second.y)
+        val point = if (pacing.paced && right > left && bottom > top) {
+            val (px, py) = pacing.within(left, top, right, bottom)
+            ScreenPoint(px, py)
+        } else {
+            ScreenPoint(
+                x = ((first.x.toLong() + second.x.toLong()) / 2L).toInt(),
+                y = ((first.y.toLong() + second.y.toLong()) / 2L).toInt(),
+            )
+        }
+        sleepWithCancel(pacing.approach())
         return clearOverlay(displayId, point) {
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.TAP)
             }
             showTap(point.x, point.y, displayId)
-            deviceController.tap(point.x, point.y, displayId)
+            if (pacing.paced) {
+                deviceController.tapWithHold(point.x, point.y, pacing.press(), displayId)
+            } else {
+                deviceController.tap(point.x, point.y, displayId)
+            }
         }
     }
 
@@ -175,6 +293,10 @@ internal class GuiInteractionTools(
         val observation = requireElementObservation(args) ?: return observationError(args)
         val node = observation.nodes.firstOrNull { it.index == index }
             ?: return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
+        guardClickAction(action = "tap_element", displayId = displayId, targetNode = node)?.let { return it }
+        armSpillWatch(displayId)
+        val pacing = GesturePacing.forPace(effectivePace())
+        sleepWithCancel(pacing.approach())
         val result = clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
             deviceController.tapElement(observation, index)
         }
@@ -196,6 +318,8 @@ internal class GuiInteractionTools(
         if (node == null) {
             return errorResult("INVALID_NODE_INDEX", "观察快照中不存在节点 index=$index")
         }
+        guardClickAction(action = "long_press_element", displayId = displayId, targetNode = node)?.let { return it }
+        armSpillWatch(displayId)
         val result = clearOverlay(displayId, ScreenPoint(node.centerX, node.centerY)) {
             deviceController.longPressElement(observation, index, durationMs)
         }
@@ -216,6 +340,8 @@ internal class GuiInteractionTools(
             coordinateSpace = args.optString("coordinate_space"),
             displayId = displayId,
         )
+        guardClickAction(action = "long_press", displayId = displayId, screenPoint = point)?.let { return it }
+        armSpillWatch(displayId)
         val durationMs = args.optInt("duration_ms", 800)
         return clearOverlay(displayId, point) {
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
@@ -228,6 +354,8 @@ internal class GuiInteractionTools(
 
     fun swipe(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
+        guardAppAccess("swipe", displayId)?.let { return it }
+        armSpillWatch(displayId)
         val start = convertPoint(
             x = args.getInt("x1"),
             y = args.getInt("y1"),
@@ -241,26 +369,141 @@ internal class GuiInteractionTools(
             displayId = displayId,
         )
         val durationMs = args.optInt("duration_ms", 500)
+        val pace = effectivePace()
+        val pacing = GesturePacing.forPace(pace)
+        sleepWithCancel(pacing.approach())
         return clearOverlay(displayId, start, end) {
             if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
                 AgentHapticFeedback.perform(context, AgentHapticFeedback.Type.SWIPE)
             }
             showSwipe(start.x, start.y, end.x, end.y, durationMs, displayId)
-            deviceController.swipe(
-                start.x,
-                start.y,
-                end.x,
-                end.y,
-                durationMs,
-                displayId,
-            )
+            if (pacing.paced) {
+                val bounds = deviceController.screenDimensions(displayId)
+                val stroke = pacing.stroke(
+                    path = listOf(
+                        start.x.toDouble() to start.y.toDouble(),
+                        end.x.toDouble() to end.y.toDouble(),
+                    ),
+                    durationMs = durationMs.toLong().coerceIn(100L, 2_000L),
+                    bow = true,
+                    bounds = bounds,
+                )
+                deviceController.executePacedStroke(stroke, displayId)
+            } else {
+                deviceController.swipe(
+                    start.x,
+                    start.y,
+                    end.x,
+                    end.y,
+                    durationMs,
+                    displayId,
+                )
+            }
         }
     }
 
-    fun scroll(args: JSONObject): String =
-        deviceController.scroll(args.optString("direction"), args.optString("amount"), currentActiveDisplayId())
+    fun setWheel(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("set_wheel", displayId)?.let { return it }
+        armSpillWatch(displayId)
+        val observation = requireElementObservation(args) ?: return observationError(args)
+        val index = args.optInt("index", -1)
+        if (index < 0) return errorResult("INVALID_ARGUMENT", "set_wheel 需要有效的节点 index")
+        val targetValue = args.requiredText("value")
+        return deviceController.setWheel(
+            observation = observation,
+            index = index,
+            value = targetValue,
+            displayId = displayId,
+            checkCancelled = checkCancellation,
+        )
+    }
+
+    fun doSteps(
+        args: JSONObject,
+        launchAppAction: (JSONObject) -> String,
+    ): AgentModelClient.ToolResult {
+        val runner = BatchStepRunner(
+            executeAction = { toolName, stepArgs ->
+                when (toolName) {
+                    "tap" -> tap(stepArgs)
+                    "tap_area" -> tapArea(stepArgs)
+                    "tap_element" -> tapElement(stepArgs)
+                    "long_press" -> longPress(stepArgs)
+                    "long_press_element" -> longPressElement(stepArgs)
+                    "swipe" -> swipe(stepArgs)
+                    "scroll" -> scroll(stepArgs)
+                    "scroll_element" -> scrollElement(stepArgs)
+                    "type_text" -> typeText(stepArgs)
+                    "press_key" -> pressKey(stepArgs)
+                    "set_wheel" -> setWheel(stepArgs)
+                    "launch_app" -> {
+                        clearObservation()
+                        launchAppAction(stepArgs)
+                    }
+                    else -> errorResult("UNSUPPORTED_STEP_TOOL", "批处理不支持工具：$toolName")
+                }
+            },
+            currentDisplayId = ::currentActiveDisplayId,
+            readLightState = { displayId -> UntilWait.readLightState(deviceController, displayId) },
+            currentUiSeq = { AgentAccessibilityService.current()?.currentUiChangeSeq() ?: 0L },
+            awaitUiChange = { seq, timeoutMs, interrupted ->
+                val svc = AgentAccessibilityService.current()
+                if (svc != null) {
+                    svc.awaitUiChange(seq, timeoutMs, interrupted)
+                } else {
+                    var waited = 0L
+                    val slice = timeoutMs.coerceAtMost(200L)
+                    while (waited < slice) {
+                        if (interrupted()) break
+                        val chunk = (slice - waited).coerceAtMost(50L)
+                        SystemClock.sleep(chunk)
+                        waited += chunk
+                    }
+                    false
+                }
+            },
+            snapshotBefore = { publishedObservation.get().elements },
+            observeAfter = ::observeAfterInternal,
+            checkCancellation = checkCancellation,
+            hasPendingSteering = hasPendingSteering,
+            beforeStepGuard = { toolName, _, currentPkg ->
+                when (toolName) {
+                    "launch_app", "open_uri" -> null
+                    else -> io.github.icexxl.etax.enhance.safety.AppAccessGate.checkPackageJson(currentPkg, toolName)
+                }
+            },
+            checkSpillNeedsUser = { displayId, token ->
+                MainScreenSpillWatcher.inspectAndResolve(
+                    context = context,
+                    virtualDisplayId = displayId,
+                    token = token,
+                )?.takeIf { it is MainScreenSpillWatcher.SpillOutcome.NeedsUser }?.let { outcome ->
+                    JSONObject().also { outcome.applyToJson(it) }
+                }
+            },
+            knowledgeInjector = knowledgeInjector,
+            sleep = { ms -> sleepWithCancel(ms) },
+        )
+        val stepTimer = io.github.icexxl.etax.enhance.usage.StepTimer.start("do_steps")
+        return try {
+            runner.run(args)
+        } finally {
+            stepTimer.finish()
+        }
+    }
+
+    fun scroll(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("scroll", displayId)?.let { return it }
+        armSpillWatch(displayId)
+        return deviceController.scroll(args.optString("direction"), args.optString("amount"), displayId)
+    }
 
     fun scrollElement(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("scroll_element", displayId)?.let { return it }
+        armSpillWatch(displayId)
         val observation = requireElementObservation(args) ?: return observationError(args)
         return deviceController.scrollElement(
             observation = observation,
@@ -277,8 +520,52 @@ internal class GuiInteractionTools(
      */
     fun typeText(args: JSONObject): String {
         val displayId = currentActiveDisplayId()
+        guardAppAccess("type_text", displayId)?.let { return it }
+        armSpillWatch(displayId)
         val text = args.requiredText("text")
         val mode = args.optString("mode", "replace").trim().lowercase(Locale.ROOT).ifBlank { "replace" }
+        val index = args.optNullableInt("index")
+        val pace = effectivePace()
+        val typingPacing = TypingPacing.forPace(pace)
+        if (
+            mode == "replace" &&
+            index != null &&
+            typingPacing.paced &&
+            text.length in 2..TYPE_TEXT_INCREMENTAL_CHARS
+        ) {
+            val obs = requireElementObservation(args)
+            val node = obs?.nodes?.firstOrNull { it.index == index }
+            if (obs != null && node != null && node.editable && !node.password) {
+                typingPacing.forField(
+                    isWeb = node.className.contains("WebView", ignoreCase = true),
+                    isPassword = false,
+                ).leadIn(
+                    text = text,
+                    writePrefix = { prefix ->
+                        runCatching {
+                            JSONObject(
+                                deviceController.replaceText(
+                                    text = prefix,
+                                    index = index,
+                                    observation = obs,
+                                    displayId = displayId,
+                                ),
+                            ).optBoolean("ok", false)
+                        }.getOrDefault(false)
+                    },
+                    readBack = {
+                        AgentAccessibilityService.current()
+                            ?.observeNodeSnapshot(
+                                maxNodes = (index + 8).coerceAtMost(120),
+                                displayId = displayId,
+                                includeNodes = true,
+                            )?.snapshot?.nodes?.firstOrNull { it.index == index }?.text
+                    },
+                    sleep = { ms -> sleepWithCancel(ms) },
+                    interrupted = hasPendingSteering,
+                )
+            }
+        }
         val written = when (mode) {
             "replace" -> replaceText(args)
             "append" -> {
@@ -294,8 +581,23 @@ internal class GuiInteractionTools(
         val json = runCatching { JSONObject(written) }.getOrNull() ?: return written
         json.put("tool", "type_text").put("mode", mode)
         if (!json.optBoolean("ok") || !args.optBoolean("submit")) return json.toString()
+        val outwardSite = OutwardPacing.siteOf(
+            publishedObservation.get().elements?.packageName,
+            isWeb = false,
+        )
+        val outwardPacing = outwardPacingFor(pace)
+        if (outwardSite != null && outwardPacing.paced) {
+            outwardPacing.awaitGap(
+                site = outwardSite,
+                sleep = { ms -> sleepWithCancel(ms) },
+                interrupted = { checkCancellation(); hasPendingSteering() },
+            )
+        }
         val submitted = runCatching { JSONObject(deviceController.pressKey("ENTER", displayId)) }.getOrNull()
         json.put("submitted", submitted?.optBoolean("ok") == true)
+        if (submitted?.optBoolean("ok") == true && outwardSite != null && outwardPacing.paced) {
+            outwardPacing.noteDone(outwardSite, System.currentTimeMillis())
+        }
         if (submitted?.optBoolean("ok") != true) {
             // 文本已写入但提交失败：整体仍算成功，避免模型重复输入；由 submitted=false 提示单独补按回车或点按钮。
             json.put("submit_error", submitted?.optString("code").orEmpty().ifBlank { "SUBMIT_FAILED" })
@@ -304,6 +606,9 @@ internal class GuiInteractionTools(
     }
 
     fun inputText(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("input_text", displayId)?.let { return it }
+        armSpillWatch(displayId)
         val text = args.requiredText("text")
         if (text.length > 1_000) {
             return errorResult("TEXT_TOO_LONG", "input_text 最多支持 1000 个字符")
@@ -311,11 +616,14 @@ internal class GuiInteractionTools(
         return when (args.optString("mode", "append").lowercase(Locale.ROOT)) {
             "replace" -> replaceText(args)
             "paste" -> pasteText(args)
-            else -> deviceController.inputText(text, currentActiveDisplayId())
+            else -> deviceController.inputText(text, displayId)
         }
     }
 
     fun replaceText(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("replace_text", displayId)?.let { return it }
+        armSpillWatch(displayId)
         val index = args.optNullableInt("index")
         val observation = if (index != null) {
             requireElementObservation(args) ?: return observationError(args)
@@ -326,18 +634,21 @@ internal class GuiInteractionTools(
             text = args.requiredText("text"),
             index = index,
             observation = observation,
-            displayId = currentActiveDisplayId(),
+            displayId = displayId,
         )
     }
 
     fun clearText(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("clear_text", displayId)?.let { return it }
+        armSpillWatch(displayId)
         val index = args.optNullableInt("index")
         val observation = if (index != null) {
             requireElementObservation(args) ?: return observationError(args)
         } else {
             null
         }
-        return deviceController.clearText(index = index, observation = observation, displayId = currentActiveDisplayId())
+        return deviceController.clearText(index = index, observation = observation, displayId = displayId)
     }
 
     fun setClipboard(args: JSONObject): String =
@@ -346,11 +657,19 @@ internal class GuiInteractionTools(
     fun getClipboard(): String =
         deviceController.clipboardGet(requireContext())
 
-    fun pasteText(args: JSONObject): String =
-        deviceController.pasteText(args.requiredText("text"), currentActiveDisplayId())
+    fun pasteText(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("paste_text", displayId)?.let { return it }
+        armSpillWatch(displayId)
+        return deviceController.pasteText(args.requiredText("text"), displayId)
+    }
 
-    fun pressKey(args: JSONObject): String =
-        deviceController.pressKey(args.optString("button"), currentActiveDisplayId())
+    fun pressKey(args: JSONObject): String {
+        val displayId = currentActiveDisplayId()
+        guardAppAccess("press_key", displayId)?.let { return it }
+        armSpillWatch(displayId)
+        return deviceController.pressKey(args.optString("button"), displayId)
+    }
 
     fun waitMs(args: JSONObject): String =
         deviceController.waitMs(args.optInt("duration_ms", 1_000))
@@ -375,6 +694,64 @@ internal class GuiInteractionTools(
         clearObservation()
         setActiveDisplayId(Display.DEFAULT_DISPLAY)
         return deviceController.openSystemPanel(args.optString("panel"))
+    }
+
+    private fun guardAppAccess(action: String, displayId: Int): String? {
+        val currentPkg = currentForegroundPackage(displayId)
+        return io.github.icexxl.etax.enhance.safety.AppAccessGate.checkPackageJson(currentPkg, action)
+    }
+
+    private fun currentForegroundPackage(displayId: Int): String? =
+        AgentAccessibilityService.current()?.currentPackageName(displayId)
+            ?: publishedObservation.get().elements?.packageName?.takeIf { it.isNotBlank() }
+
+    private fun guardClickAction(
+        action: String,
+        displayId: Int,
+        targetNode: RootShellDeviceController.UiNode? = null,
+        screenPoint: ScreenPoint? = null,
+    ): String? {
+        guardAppAccess(action, displayId)?.let { return it }
+        val interceptor = paymentInterceptor ?: return null
+        val live = deviceController.currentNodesSnapshot(displayId)
+        val fallbackObs = publishedObservation.get().elements
+        val pkg = targetNode?.packageName?.ifBlank { null }
+            ?: live?.first?.ifBlank { null }
+            ?: fallbackObs?.packageName?.ifBlank { null }
+            ?: currentForegroundPackage(displayId).orEmpty()
+        val nodes = live?.second?.ifEmpty { null } ?: fallbackObs?.nodes.orEmpty()
+        val resolvedNode = targetNode ?: screenPoint?.let { pt -> findNodeAtPoint(nodes, pt) }
+        val screenTexts = nodes.flatMap {
+            listOfNotNull(it.text.takeIf(String::isNotBlank), it.desc.takeIf(String::isNotBlank))
+        }
+        return interceptor.checkBeforeAction(
+            io.github.icexxl.etax.enhance.safety.PaymentRiskDetector.RiskInput(
+                action = action,
+                packageName = pkg,
+                targetText = resolvedNode?.text.orEmpty(),
+                targetDesc = resolvedNode?.desc.orEmpty(),
+                targetViewId = resolvedNode?.viewId.orEmpty(),
+                screenTexts = screenTexts,
+                isEditable = resolvedNode?.editable == true,
+            ),
+        )
+    }
+
+    private fun findNodeAtPoint(
+        nodes: List<RootShellDeviceController.UiNode>,
+        point: ScreenPoint,
+    ): RootShellDeviceController.UiNode? {
+        val candidates = nodes.filter { it.bounds.contains(point.x, point.y) }
+        if (candidates.isEmpty()) return null
+        val labeled = candidates.filter { it.text.isNotBlank() || it.desc.isNotBlank() }
+        if (labeled.isNotEmpty()) {
+            return labeled.minByOrNull { node ->
+                node.bounds.width().toLong().coerceAtLeast(1L) * node.bounds.height().toLong().coerceAtLeast(1L)
+            }
+        }
+        return candidates.minByOrNull { node ->
+            node.bounds.width().toLong().coerceAtLeast(1L) * node.bounds.height().toLong().coerceAtLeast(1L)
+        }
     }
 
     private fun currentActiveDisplayId(): Int {

@@ -58,6 +58,7 @@ import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.ConversationPaneUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
+import io.github.mangi.eta.ui.model.PendingConfirmationChatUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
@@ -2308,7 +2309,32 @@ internal class AgentAppState(
         stopRun(runId)
     }
 
+    fun respondConfirmation(requestId: String, approved: Boolean) {
+        val cid = selectedConversationId ?: return
+        val state = conversationsById[cid] ?: return
+        val pending = state.pendingConfirmation ?: return
+        if (pending.requestId != requestId) return
+        updateConversation(cid, state.copy(pendingConfirmation = null), updateTimestamp = false)
+        scope.launch(Dispatchers.IO) {
+            AgentRuntimeClient(appContext, AndroidAgentLogger).respondConfirmation(
+                runId = pending.runId,
+                requestId = requestId,
+                approved = approved,
+            )
+        }
+    }
+
+    private fun clearPendingConfirmation(runId: String, requestId: String? = null) {
+        val cid = conversationIdForRun(runId) ?: return
+        val state = conversationsById[cid] ?: return
+        val current = state.pendingConfirmation ?: return
+        if (requestId == null || current.requestId == requestId) {
+            updateConversation(cid, state.copy(pendingConfirmation = null), updateTimestamp = false)
+        }
+    }
+
     private fun stopRun(runId: String) {
+        clearPendingConfirmation(runId)
         conversationIdForRun(runId)?.let { id ->
             conversationsById[id]?.let { state ->
                 val cleared = AgentMessageQueueReducer.clearInterruptFlags(state)
@@ -2384,6 +2410,27 @@ internal class AgentAppState(
             is AgentEvent.RunStarted -> if (runStore.isStopRequested(runId)) scope.launch(Dispatchers.IO) {
                 AgentRuntimeClient(appContext, AndroidAgentLogger).cancelRun(runId)
             }
+            is AgentEvent.ConfirmationRequested -> {
+                val cid = conversationIdForRun(runId)
+                if (cid != null) {
+                    conversationsById[cid]?.let { state ->
+                        updateConversation(
+                            cid,
+                            state.copy(
+                                pendingConfirmation = PendingConfirmationChatUi(
+                                    runId = runId,
+                                    requestId = event.requestId,
+                                    actionSummary = event.actionSummary,
+                                    reason = event.reason,
+                                    packageName = event.packageName,
+                                ),
+                            ),
+                            updateTimestamp = false,
+                        )
+                    }
+                }
+            }
+            is AgentEvent.ConfirmationResolved -> clearPendingConfirmation(runId, event.requestId)
             // 流式增量与 Subagent 过程快照只刷新消息，不推进会话时间戳，也不重算侧栏摘要；其余可见变化两者都更新。
             is AgentEvent.AssistantBlockDelta,
             is AgentEvent.SubagentProgress,
@@ -2402,6 +2449,7 @@ internal class AgentAppState(
         acknowledgeRuntimeResult: Boolean = false,
     ) {
         flushPendingRunDelta(runId)
+        clearPendingConfirmation(runId)
         val completedConversationId = conversationIdForRun(runId) ?: return
         if (!runStore.beginSettlement(runId)) return
         val explicitlyStoppedByUser = runStore.wasStoppedByUser(runId)

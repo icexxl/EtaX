@@ -90,6 +90,7 @@ import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.AgentModelPickerUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.MessageEditUiState
+import io.github.mangi.eta.ui.model.PendingConfirmationChatUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
@@ -110,9 +111,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.glassPress
@@ -147,6 +151,8 @@ internal fun AgentChatBody(
     isBranching: Boolean,
     input: String,
     isStreaming: Boolean,
+    pendingConfirmation: PendingConfirmationChatUi? = null,
+    onRespondConfirmation: (String, Boolean) -> Unit = { _, _ -> },
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
     pendingImages: List<PendingImageUi>,
@@ -291,6 +297,8 @@ internal fun AgentChatBody(
             onCompactContext = onCompactContext,
             canCompactContext = canCompactContext,
             onModelSelected = onModelSelected,
+            pendingConfirmation = pendingConfirmation,
+            onRespondConfirmation = onRespondConfirmation,
             onStop = onStop,
             onAttachImage = onAttachImage,
             onRemoveImage = onRemoveImage,
@@ -352,6 +360,8 @@ private fun AgentChatScaffold(
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
     onModelSelected: (String) -> Unit,
+    pendingConfirmation: PendingConfirmationChatUi? = null,
+    onRespondConfirmation: (String, Boolean) -> Unit = { _, _ -> },
     onStop: () -> Unit,
     onAttachImage: (String) -> Unit,
     onRemoveImage: (String) -> Unit,
@@ -396,6 +406,8 @@ private fun AgentChatScaffold(
                 contextUsage = contextUsage,
                 showContextUsage = hasMessages,
                 isStreaming = isStreaming,
+                pendingConfirmation = pendingConfirmation,
+                onRespondConfirmation = onRespondConfirmation,
                 reasoningEffort = reasoningEffort,
                 availableReasoningEfforts = availableReasoningEfforts,
                 pendingImages = pendingImages,
@@ -1041,6 +1053,8 @@ private fun AgentChatBottomBar(
     contextUsage: AgentContextUsageUi,
     showContextUsage: Boolean,
     isStreaming: Boolean,
+    pendingConfirmation: PendingConfirmationChatUi? = null,
+    onRespondConfirmation: (String, Boolean) -> Unit = { _, _ -> },
     reasoningEffort: ReasoningEffort,
     availableReasoningEfforts: List<ReasoningEffort>,
     pendingImages: List<PendingImageUi>,
@@ -1096,6 +1110,13 @@ private fun AgentChatBottomBar(
                 .windowInsetsPadding(bottomBarInsets)
                 .padding(top = 14.dp, start = 14.dp, end = 14.dp, bottom = 10.dp),
         ) {
+            if (pendingConfirmation != null) {
+                ChatConfirmationCard(
+                    confirmation = pendingConfirmation,
+                    onRespond = onRespondConfirmation,
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             AgentChatInputBar(
                 input = input,
                 isCompacting = isCompacting,
@@ -1351,3 +1372,62 @@ private data class SuggestionItem(
     val icon: ImageVector,
     val prompt: String,
 )
+
+@Composable
+private fun ChatConfirmationCard(
+    confirmation: PendingConfirmationChatUi,
+    onRespond: (String, Boolean) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.confirm_gate_title),
+                style = MiuixTheme.textStyles.subtitle.copy(fontWeight = FontWeight.SemiBold),
+                color = MiuixTheme.colorScheme.error,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = confirmation.actionSummary,
+                style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (confirmation.reason.isNotBlank()) {
+                Text(
+                    text = confirmation.reason,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TextButton(
+                    text = stringResource(R.string.confirm_gate_deny),
+                    onClick = { onRespond(confirmation.requestId, false) },
+                    modifier = Modifier.weight(1f),
+                    minHeight = 38.dp,
+                )
+                TextButton(
+                    text = stringResource(R.string.confirm_gate_approve),
+                    onClick = { onRespond(confirmation.requestId, true) },
+                    modifier = Modifier.weight(1f),
+                    minHeight = 38.dp,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}

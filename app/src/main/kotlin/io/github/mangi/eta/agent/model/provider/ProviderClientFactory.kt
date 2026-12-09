@@ -31,4 +31,7 @@ internal object ProviderClientFactory {
             else -> error("不支持的 Provider 协议类型：${config.providerType}")
         }
     }
+
+    fun getMeteredClient(config: AgentModelClient.ModelConfig): AgentProviderClient =
+        io.github.icexxl.etax.enhance.usage.MeteredProviderClient(getClient(config))
 }

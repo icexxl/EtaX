@@ -1,0 +1,79 @@
+// Adapted from Mika (https://github.com/wangzan101/mika), Copyright 2026 wangzan101, Apache License 2.0.
+package io.github.icexxl.etax.channel.vscreen
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class AudioMuteLedgerTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun file() = File(tmp.root, "ledger.txt")
+
+    @Test fun parseDistinguishesUnsetFromEveryMode() {
+        assertNull(AudioMuteLedger.parseSetMode("No operations."))
+        assertNull(AudioMuteLedger.parseSetMode(""))
+        assertEquals("allow", AudioMuteLedger.parseSetMode("PLAY_AUDIO: allow; time=+1d"))
+        assertEquals("ignore", AudioMuteLedger.parseSetMode("PLAY_AUDIO: ignore; time=+2s"))
+        assertEquals("deny", AudioMuteLedger.parseSetMode("PLAY_AUDIO: deny"))
+        assertEquals("default", AudioMuteLedger.parseSetMode("PLAY_AUDIO: default"))
+        assertEquals("default", AudioMuteLedger.parsePlayAudioMode("No operations."))
+        assertEquals("ignore", AudioMuteLedger.parsePlayAudioMode("PLAY_AUDIO: ignore"))
+    }
+
+    @Test fun restoreModeWritesAllowForUnsetAndKeepsExplicitModes() {
+        assertEquals("allow", AudioMuteLedger.restoreMode("default"))
+        assertEquals("allow", AudioMuteLedger.restoreMode(null))
+        assertEquals("allow", AudioMuteLedger.restoreMode(""))
+        for (m in listOf("allow", "ignore", "deny", "foreground")) {
+            assertEquals(m, AudioMuteLedger.restoreMode(m))
+        }
+    }
+
+    @Test fun verifiesRestoredModeFromAppOpsOutput() {
+        assertEquals("allow", AudioMuteLedger.readMode("No operations."))
+        assertEquals("allow", AudioMuteLedger.readMode("No operations.\nDefault mode: allow\n"))
+        assertEquals("ignore", AudioMuteLedger.readMode("No operations.\nDefault mode: ignore\n"))
+        assertEquals("deny", AudioMuteLedger.readMode("PLAY_AUDIO: deny; time=+1d"))
+        assertEquals("default", AudioMuteLedger.readMode("PLAY_AUDIO: default"))
+        assertNull(AudioMuteLedger.readMode(""))
+        assertNull(AudioMuteLedger.readMode("Error: No UID for a.app"))
+    }
+
+    @Test fun recordsSurviveRestartAndAreRemovedOnRestore() {
+        val a = AudioMuteLedger(file())
+        a.put("a.app", "default")
+        a.put("b.app", "deny")
+        val b = AudioMuteLedger(file())
+        assertEquals(listOf("a.app", "b.app"), b.packages())
+        assertEquals("deny", b["b.app"])
+        b.remove("a.app")
+        b.remove("b.app")
+        assertFalse(file().exists())
+        assertTrue(AudioMuteLedger(file()).packages().isEmpty())
+    }
+
+    @Test fun startupRestoreOnlyTouchesRecordedPackagesAndKeepsFailures() {
+        AudioMuteLedger(file()).apply { put("a.app", "default"); put("b.app", "deny"); put("c.app", "allow") }
+        val written = mutableListOf<Pair<String, String>>()
+        val ledger = AudioMuteLedger(file())
+        val all = ledger.restoreAll { pkg, mode -> written += pkg to mode; pkg != "c.app" }
+        assertFalse(all)
+        assertEquals(listOf("a.app" to "allow", "b.app" to "deny", "c.app" to "allow"), written)
+        assertEquals(listOf("c.app"), AudioMuteLedger(file()).packages())
+        assertTrue(AudioMuteLedger(file()).restoreAll { _, _ -> true })
+        assertFalse(file().exists())
+    }
+
+    @Test fun copyInAnotherUserKeepsItsOwnRecord() {
+        AudioMuteLedger(file()).apply { put("a.app", "allow"); put(AppAudioKey.of("a.app", 10), "deny") }
+        val back = AudioMuteLedger(file())
+        assertEquals(listOf("a.app", "a.app@10"), back.packages())
+        assertEquals("deny", back["a.app@10"])
+    }
+}

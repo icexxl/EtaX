@@ -43,6 +43,7 @@ internal data class VirtualDisplaySnapshot(
     val displayId: Int = Display.DEFAULT_DISPLAY,
     val width: Int = 1080,
     val height: Int = 2400,
+    val rotation: Int = 0,
     val appName: String = "",
     val packageName: String = "",
     /** 用户是否已在画廊视窗内开启手动触控接管。 */
@@ -57,7 +58,7 @@ internal data class VirtualDisplaySnapshot(
 ) {
     val aspectRatio: Float
         get() = if (width > 0 && height > 0) {
-            (width.toFloat() / height.toFloat()).coerceIn(0.38f, 0.75f)
+            (width.toFloat() / height.toFloat()).coerceIn(0.38f, 2.2f)
         } else {
             9f / 19.5f
         }

@@ -19,6 +19,7 @@ import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * EtaX 宿主接线统一入口：集中管理 :openclaw-core / :vscreen-core 与上游 :app 的桥接，
@@ -76,6 +77,35 @@ internal object EtaXHost {
     ).apply {
         attach(scope)
         syncFcmToken(this)
+        observeOpenClawUsage(this, scope)
+    }
+
+    private fun observeOpenClawUsage(store: OpenClawHomeStore, scope: CoroutineScope) {
+        val lastBySession = java.util.concurrent.ConcurrentHashMap<String, Triple<Int, Int, Int>>()
+        scope.launch {
+            store.state.collect { ui ->
+                val sessionKey = ui.currentSessionKey?.takeIf { it.isNotBlank() } ?: return@collect
+                val input = ui.historyInputTokens ?: 0
+                val output = ui.historyOutputTokens ?: 0
+                val cached = ui.historyCacheRead ?: 0
+                if (input <= 0 && output <= 0) return@collect
+                val prev = lastBySession[sessionKey]
+                val dIn = if (prev == null) 0 else (input - prev.first).coerceAtLeast(0)
+                val dOut = if (prev == null) 0 else (output - prev.second).coerceAtLeast(0)
+                val dCache = if (prev == null) 0 else (cached - prev.third).coerceAtLeast(0)
+                lastBySession[sessionKey] = Triple(input, output, cached)
+                if (prev != null && (dIn > 0 || dOut > 0)) {
+                    io.github.icexxl.etax.enhance.usage.UsageLedgerStore.recordUsage(
+                        providerName = ui.historyModelProvider ?: "OpenClaw",
+                        modelId = ui.historyModel ?: ui.currentAgentId.ifBlank { "openclaw" },
+                        source = "openclaw",
+                        inputTokens = dIn,
+                        outputTokens = dOut,
+                        cachedTokens = dCache,
+                    )
+                }
+            }
+        }
     }
 
     fun syncFcmToken(store: OpenClawHomeStore, force: Boolean = false) {

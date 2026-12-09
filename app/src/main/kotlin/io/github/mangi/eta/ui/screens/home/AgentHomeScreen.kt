@@ -64,6 +64,10 @@ internal fun AgentHomeScreen(
                     isBranching = isBranching,
                     input = state.input,
                     isStreaming = state.isStreaming,
+                    pendingConfirmation = state.pendingConfirmation,
+                    onRespondConfirmation = { requestId, approved ->
+                        onAction(AgentHomeAction.RespondConfirmation(requestId, approved))
+                    },
                     reasoningEffort = state.reasoningEffort,
                     availableReasoningEfforts = state.availableReasoningEfforts,
                     pendingImages = state.pendingImages,

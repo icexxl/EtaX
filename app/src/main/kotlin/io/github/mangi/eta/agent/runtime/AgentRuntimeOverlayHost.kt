@@ -57,6 +57,7 @@ internal class AgentRuntimeOverlayHost(
     private val onResume: () -> Unit,
     private val onStop: (String?) -> Unit,
     private val onSupplement: (String?, String) -> Unit,
+    private val onConfirmResponse: (String?, String, Boolean) -> Unit = { _, _, _ -> },
     private val onDismissResult: (RuntimeRunRegistry.Run?) -> Unit,
     private val onOpenEtaFromResult: (RuntimeRunRegistry.Run?) -> Unit,
 ) {
@@ -189,6 +190,7 @@ internal class AgentRuntimeOverlayHost(
                 onStop = { onStop(controlRunId) },
                 onSupplementModeChange = ::setCapsuleInputMode,
                 onSupplement = { onSupplement(controlRunId, it) },
+                onConfirm = { requestId, approved -> onConfirmResponse(controlRunId, requestId, approved) },
                 virtualDisplay = virtualDisplayState.value,
                 onTakeOverVirtualDisplay = {
                     VirtualDisplayController.setUserControlling(true)
@@ -328,6 +330,15 @@ internal class AgentRuntimeOverlayHost(
         }
     }
 
+    fun expandForConfirmation() {
+        if (!capsuleExpanded.value) {
+            updateCapsuleWindowBounds(expanding = true)
+            capsuleExpanded.value = true
+        } else {
+            updateCapsuleWindowBounds(expanding = true)
+        }
+    }
+
     private fun toggleCapsule() {
         val expand = !capsuleExpanded.value
         VirtualDisplayController.setStageExpanded(expand && virtualDisplayState.value.active)
@@ -352,9 +363,11 @@ internal class AgentRuntimeOverlayHost(
         } else {
             CAPSULE_WINDOW_WIDTH_DP
         }
+        val hasConfirmation = state.value.pendingConfirmation != null
         val heightDp = when {
             focusable && expanding -> CAPSULE_SUPPLEMENT_HEIGHT_DP
-            expanding && vdActive -> CAPSULE_STAGE_HEIGHT_DP
+            expanding && vdActive -> maxOf(CAPSULE_STAGE_HEIGHT_DP, if (hasConfirmation) CAPSULE_CONFIRMATION_HEIGHT_DP else 0)
+            expanding && hasConfirmation -> CAPSULE_CONFIRMATION_HEIGHT_DP
             expanding -> CAPSULE_CONTROLS_HEIGHT_DP
             else -> CAPSULE_COLLAPSED_HEIGHT_DP
         }
@@ -553,6 +566,7 @@ internal class AgentRuntimeOverlayHost(
         const val CAPSULE_CONTROLS_HEIGHT_DP = 124
         const val CAPSULE_STAGE_HEIGHT_DP = 524
         const val CAPSULE_SUPPLEMENT_HEIGHT_DP = 260
+        const val CAPSULE_CONFIRMATION_HEIGHT_DP = 280
         /** 注入点击只是一个点，目标控件常贴着胶囊边缘，判定范围向外多留一点。 */
         const val CAPSULE_CLEARANCE_SLOP_DP = 8
         const val FALLBACK_SCREEN_CORNER_DP = 28

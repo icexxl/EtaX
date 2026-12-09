@@ -92,6 +92,18 @@ internal class AgentTraceFormatter {
                 toolCall.argumentsJson,
                 withIndex = true,
             )
+            "set_wheel" -> runCatching {
+                val value = JSONObject(toolCall.argumentsJson).optString("value").trim()
+                if (value.isNotBlank()) "调节滚轮 · $value" else "调节滚轮"
+            }.getOrDefault("调节滚轮")
+            "do_steps" -> runCatching {
+                val count = JSONObject(toolCall.argumentsJson).optJSONArray("steps")?.length() ?: 0
+                if (count > 0) "连续操作 · $count 步" else "连续操作"
+            }.getOrDefault("连续操作")
+            "enable_tool_group" -> runCatching {
+                val group = JSONObject(toolCall.argumentsJson).optString("group").trim()
+                if (group.isNotBlank()) "启用工具组 · $group" else "启用工具组"
+            }.getOrDefault("启用工具组")
             "press_key" -> summarizePressKeyArguments(toolCall.argumentsJson)
             "wait" -> summarizeWaitArguments(toolCall.argumentsJson)
             "wait_for_text" -> AppStrings.get(R.string.trace_arg_wait_for_text, "等待文本出现")
@@ -414,6 +426,16 @@ internal class AgentTraceFormatter {
             "long_press", "long_press_element" -> AppStrings.get(R.string.trace_res_long_pressed, "已长按")
             "swipe" -> AppStrings.get(R.string.trace_res_swiped, "已滑动")
             "scroll", "scroll_element" -> AppStrings.get(R.string.trace_res_scrolled, "已滚动")
+            "set_wheel" -> json?.optString("current")?.takeIf { it.isNotBlank() }?.let { "已调至 $it" } ?: "滚轮已调整"
+            "do_steps" -> {
+                val completed = json?.optInt("steps_completed", 0) ?: 0
+                val total = json?.optInt("total_steps", completed) ?: completed
+                if (total > 0) "已完成 $completed/$total 步" else "批量操作完成"
+            }
+            "enable_tool_group" -> {
+                val group = json?.optString("requested_group").orEmpty()
+                if (group.isNotBlank()) "已激活工具组：$group" else "工具组已激活"
+            }
             "type_text", "input_text", "paste_text" ->
                 AppStrings.get(R.string.trace_res_text_entered, "已输入文本")
             "clear_text" -> AppStrings.get(R.string.trace_res_text_cleared, "已清空文本")

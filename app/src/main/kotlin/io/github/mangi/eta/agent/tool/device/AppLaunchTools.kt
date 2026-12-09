@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.view.Display
+import io.github.icexxl.etax.enhance.splash.SplashSkipController
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
@@ -77,6 +78,8 @@ internal class AppLaunchTools(
         }
 
         val context = requireContext()
+        io.github.icexxl.etax.enhance.safety.AppAccessGate.checkPackageJson(app.packageName, "launch_app")
+            ?.let { return it }
         val launchIntent = context.packageManager.getLaunchIntentForPackage(app.packageName)
             ?: return errorResult(
                 code = "APP_NOT_LAUNCHABLE",
@@ -155,6 +158,7 @@ internal class AppLaunchTools(
                 "root=${RootAccess.state.value.status.name.lowercase()} " +
                 "lsposed=${lsposedAvailable()}",
         )
+        SplashSkipController.triggerAfterLaunch(requireContext(), app.packageName, finalDisplayId)
         return JSONObject()
             .put("ok", true)
             .put("tool", "launch_app")
@@ -216,6 +220,8 @@ internal class AppLaunchTools(
             RootAccess.awaitOrRetryIfPreviouslyGranted(context)
         }
         val resolvedPkg = resolvedActivity.activityInfo?.packageName
+        io.github.icexxl.etax.enhance.safety.AppAccessGate.checkPackageJson(resolvedPkg, "open_uri")
+            ?.let { return it }
         val mainForegroundPkg = AgentAccessibilityService.current()?.currentPackageName(Display.DEFAULT_DISPLAY)
         val launchPlan = CanvasRoutingPolicy.decideLaunchPlan(
             virtualDisplayEnabled = virtualDisplayEnabled(),
@@ -232,6 +238,7 @@ internal class AppLaunchTools(
                 targetLabel = uri.host ?: uri.scheme.orEmpty(),
                 rootAvailable = rootAvailable,
                 checkCancellation = checkCancellation,
+                resolvedPackageName = resolvedPkg,
             )
         } else {
             null
@@ -266,6 +273,9 @@ internal class AppLaunchTools(
             .put("canvas_reason", canvasReason)
             .put("display_id", finalDisplayId)
             .also { result ->
+                if (!resolvedPkg.isNullOrBlank()) {
+                    result.put("package_name", resolvedPkg)
+                }
                 if (uri.scheme.equals("https", true)) {
                     result.put("display_uri", uriText)
                 }

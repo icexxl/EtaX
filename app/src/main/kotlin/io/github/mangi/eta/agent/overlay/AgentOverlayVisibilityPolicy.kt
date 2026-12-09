@@ -11,6 +11,7 @@ internal object AgentOverlayVisibilityPolicy {
         is AgentEvent.GuiControlChanged -> event.status == GuiControlStatus.Acquired
         is AgentEvent.ToolFinished -> isForegroundOperationTool(event.name)
         is AgentEvent.ToolImagesAttached -> isForegroundOperationTool(event.toolName)
+        is AgentEvent.ConfirmationRequested -> true
         else -> false
     }
 

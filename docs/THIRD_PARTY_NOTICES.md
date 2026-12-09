@@ -149,3 +149,36 @@ Eta 不把下列工具打包进 APK。用户在 Linux 工具环境页面主动�
 JADX 的发行包许可证会随所需 CLI 文件一并保留；Apktool、smali 与 baksmali 的许可证和第三方声明保留在各自 JAR 制品中。Eta 仅提供经过校验的安装、命令入口和能力边界，不对这些工具重新授权。
 
 GitHub 的实际制品域名不可达或较慢时，安装器可能通过 `gh-proxy.com` 请求同一个公开 Release URL；Node.js 制品可能先通过 `cdn.npmmirror.com` 请求。下载入口会获知用户的网络地址及所请求的公开制品；Eta 不向其发送账号、Cookie、API Key 或其他 Eta 数据，并在落盘前继续校验内置的官方制品大小与 SHA-256。不希望使用下载入口的用户可以不安装对应可选档案。
+
+## Mika（`wangzan101/mika`）
+
+EtaX 的 `io.github.icexxl.etax.enhance.*` 增强模块移植并适配了开源项目 [wangzan101/mika](https://github.com/wangzan101/mika) 的以下能力组件，包含：树质量评估与离线 OCR 降级感知、内置常见应用与网站交互知识文档、批量 GUI 执行器与事件驱动等待、应用访问黑名单控制、付款/下单敏感操作人工确认门控、循环操作守卫与泄露工具调用修复、渐进式工具分组加载、模型组故障转移与轻量路由、全来源 Token 统计账本与步骤耗时统计、SSE 流停滞看门狗及统一网络代理管理器。
+
+相关移植代码遵循 Apache License 2.0：
+
+```text
+Copyright 2026 wangzan101
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+```
+
+## Google ML Kit Text Recognition
+
+EtaX 在 GUI 树质量退化降级路径中集成了本地离线文字识别组件，全部文字识别均在设备端本地完成：
+
+| 依赖 | 来源 | 许可条款 |
+| --- | --- | --- |
+| `com.google.mlkit:text-recognition:16.0.1` | Google ML Kit | Google APIs Terms of Service / Android SDK License |
+| `com.google.mlkit:text-recognition-chinese:16.0.1` | Google ML Kit | Google APIs Terms of Service / Android SDK License |
+
+## AndroidX WebKit
+
+EtaX 的内置浏览器统一网络代理功能使用 AndroidX WebKit 的 `ProxyController` 与 `WebViewFeature`：
+
+| 依赖 | 来源 | 许可证 |
+| --- | --- | --- |
+| `androidx.webkit:webkit:1.12.1` | AndroidX Jetpack | Apache License 2.0 |

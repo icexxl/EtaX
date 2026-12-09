@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.hardware.display.DisplayManager
@@ -16,6 +17,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Display
+import android.view.Surface
 import android.view.WindowManager
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.scale
@@ -25,6 +27,7 @@ import io.github.mangi.eta.agent.device.BoundedRootCommandExecutor
 import io.github.mangi.eta.agent.device.DeviceToolContract
 import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.terminal.ShellProcessSupervisor
+import io.github.mangi.eta.config.Prefs
 import io.github.icexxl.etax.channel.vscreen.VScreenBackend
 import io.github.icexxl.etax.channel.vscreen.VScreenPolicy
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -66,10 +69,13 @@ internal object VirtualDisplayController {
     @Volatile
     private var shellDisplayId: Int = Display.INVALID_DISPLAY
     @Volatile
+    private var shellRotation: Int = Surface.ROTATION_0
+    @Volatile
     private var appContextOrNull: Context? = null
     private var latestFullBitmap: Bitmap? = null
     private var lastUiFrameAtElapsedMs: Long = 0L
-    private val mutedPackages = linkedSetOf<String>()
+    private val rootMutedPackages = linkedSetOf<String>()
+    private val shellMutedPackages = linkedSetOf<String>()
 
     /**
      * 是否存在可用的建屏通道。
@@ -162,8 +168,12 @@ internal object VirtualDisplayController {
                             val daemonListener = object : DisplayManager.DisplayListener {
                                 override fun onDisplayAdded(displayId: Int) = Unit
                                 override fun onDisplayChanged(displayId: Int) {
-                                    if (displayId == daemonId && !isDisplayUsable(manager, daemonId)) {
-                                        releaseSession(appContext, rootAvailable, token)
+                                    if (displayId == daemonId) {
+                                        if (!isDisplayUsable(manager, daemonId)) {
+                                            releaseSession(appContext, rootAvailable, token)
+                                        } else {
+                                            shellRotation = readDisplayRotation(manager, daemonId)
+                                        }
                                     }
                                 }
 
@@ -174,16 +184,22 @@ internal object VirtualDisplayController {
                             manager.registerDisplayListener(daemonListener, handler)
                             val packageName = VScreenBackend.listTasks(daemonId).getOrNull()
                                 ?.firstOrNull { it.visible }?.pkg.orEmpty()
+                            val initRot = readDisplayRotation(manager, daemonId)
+                            val sideways = initRot == Surface.ROTATION_90 || initRot == Surface.ROTATION_270
+                            val initW = if (sideways) activeReader.height else activeReader.width
+                            val initH = if (sideways) activeReader.width else activeReader.height
                             synchronized(lock) {
                                 if (sessionState.activate(token, daemonId)) {
+                                    shellRotation = initRot
                                     displayResources = VirtualDisplaySessionResources(
                                         activeReader, frameWorker, null, null, manager, daemonListener,
                                     )
                                     mutableSnapshots.value = VirtualDisplaySnapshot(
                                         active = true,
                                         displayId = daemonId,
-                                        width = activeReader.width,
-                                        height = activeReader.height,
+                                        width = initW,
+                                        height = initH,
+                                        rotation = initRot,
                                         packageName = packageName,
                                     )
                                     accepted = true
@@ -444,8 +460,29 @@ internal object VirtualDisplayController {
     fun injectBackendTap(displayId: Int, x: Int, y: Int): Boolean =
         isActiveDisplayValid(displayId) && injectViaVScreen(displayId, x, y, false)
 
+    fun injectBackendLongPress(displayId: Int, x: Int, y: Int, durationMs: Int): Boolean =
+        isActiveDisplayValid(displayId) &&
+            isShellDisplay(displayId) &&
+            run {
+                VScreenBackend.touch(displayId)
+                VScreenBackend.injectStroke(displayId, x, y, x, y, 0, durationMs.coerceIn(300, 3_000))
+                    .getOrDefault(false)
+            }
+
     fun injectBackendSwipe(displayId: Int, x1: Int, y1: Int, x2: Int, y2: Int, duration: Int): Boolean =
         isActiveDisplayValid(displayId) && injectSwipeViaVScreen(displayId, x1, y1, x2, y2, duration)
+
+    fun injectBackendTimedStroke(
+        displayId: Int,
+        xs: FloatArray,
+        ys: FloatArray,
+        timesMs: LongArray,
+    ): Boolean = isActiveDisplayValid(displayId) &&
+        isShellDisplay(displayId) &&
+        run {
+            VScreenBackend.touch(displayId)
+            VScreenBackend.injectTimedStroke(displayId, xs, ys, timesMs).getOrDefault(false)
+        }
 
     /**
      * 在虚拟屏上启动指定应用，并对其施加后台音频焦点静默保护。
@@ -541,11 +578,42 @@ internal object VirtualDisplayController {
         targetLabel: String,
         rootAvailable: () -> Boolean = { RootAccess.isGranted },
         checkCancellation: () -> Unit = {},
+        resolvedPackageName: String? = null,
     ): Int? {
         checkCancellation()
         val displayId = ensureVirtualDisplay(context, rootAvailable) ?: return null
         checkCancellation()
         val appContext = context.applicationContext
+        val cleanPkg = resolvedPackageName?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanPkg != null) {
+            mutePackageAudioFocusIfPossible(appContext, cleanPkg, rootAvailable)
+        }
+        if (isShellDisplay(displayId)) {
+            val uriString = intent.dataString ?: return null
+            val startedByDaemon = runCatching {
+                VScreenBackend.launch(
+                    displayId = displayId,
+                    pkg = cleanPkg,
+                    uri = uriString,
+                ).getOrThrow()
+            }.onFailure { throwable ->
+                AndroidAgentLogger.warn(
+                    "Virtual display daemon openUri failed: type=${throwable.safeLogType()}",
+                )
+            }.isSuccess
+            if (!startedByDaemon) return null
+            synchronized(lock) {
+                val current = mutableSnapshots.value
+                if (current.active && current.displayId == displayId) {
+                    mutableSnapshots.value = current.copy(
+                        appName = targetLabel.ifBlank { current.appName },
+                        packageName = cleanPkg ?: current.packageName,
+                        materializingToMain = false,
+                    )
+                }
+            }
+            return displayId
+        }
         val started = runCatching {
             val launch = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
@@ -576,6 +644,7 @@ internal object VirtualDisplayController {
             if (current.active && current.displayId == displayId) {
                 mutableSnapshots.value = current.copy(
                     appName = targetLabel.ifBlank { current.appName },
+                    packageName = cleanPkg ?: current.packageName,
                     materializingToMain = false,
                 )
             }
@@ -621,7 +690,7 @@ internal object VirtualDisplayController {
             Thread.currentThread().interrupt()
         }
 
-        release(appContext, rootAvailable)
+        release(appContext, rootAvailable, keepAppsAfterTask = false)
         return moved
     }
 
@@ -795,36 +864,52 @@ internal object VirtualDisplayController {
     fun release(
         context: Context? = null,
         rootAvailable: () -> Boolean = { RootAccess.isGranted },
-    ) = releaseSession(context, rootAvailable)
+        keepAppsAfterTask: Boolean = Prefs.isEnabled(Prefs.Keys.AGENT_VSCREEN_KEEP_APPS_AFTER_TASK),
+    ) = releaseSession(context, rootAvailable, expected = null, keepAppsAfterTask = keepAppsAfterTask)
 
     private fun releaseSession(
         context: Context?,
         rootAvailable: () -> Boolean,
         expected: VirtualDisplaySessionState.Token? = null,
+        keepAppsAfterTask: Boolean = Prefs.isEnabled(Prefs.Keys.AGENT_VSCREEN_KEEP_APPS_AFTER_TASK),
     ) {
+        var toRestoreShell: List<String>
+        var toRestoreRoot: List<String>
+        val shellId: Int
         val resources = synchronized(lock) {
             if (expected != null && !sessionState.isCurrent(expected)) return
             sessionState.invalidate()
             highFrequencyPreview = false
-            // 后台副屏归 shell uid 所有，必须显式交还服务端，否则会一直留在系统里。
-            val shellId = shellDisplayId.also { shellDisplayId = Display.INVALID_DISPLAY }
-            if (shellId != Display.INVALID_DISPLAY) {
-                thread(name = "etax-vscreen-release", isDaemon = true) {
-                    runCatching { VScreenBackend.release(shellId) }
-                }
-            }
+            shellRotation = Surface.ROTATION_0
+            shellId = shellDisplayId.also { shellDisplayId = Display.INVALID_DISPLAY }
+            toRestoreShell = shellMutedPackages.toList().also { shellMutedPackages.clear() }
+            toRestoreRoot = rootMutedPackages.toList().also { rootMutedPackages.clear() }
             mutableSnapshots.value = VirtualDisplaySnapshot.Inactive
-            if (context != null && mutedPackages.isNotEmpty()) {
-                restoreMutedPackages(context.applicationContext, rootAvailable)
-            } else {
-                mutedPackages.clear()
-            }
             val detached = displayResources
             displayResources = null
             latestFullBitmap?.let { if (!it.isRecycled) it.recycle() }
             latestFullBitmap = null
             lastUiFrameAtElapsedMs = 0L
             detached
+        }
+        if (shellId != Display.INVALID_DISPLAY || toRestoreShell.isNotEmpty()) {
+            thread(name = "etax-vscreen-release", isDaemon = true) {
+                if (shellId != Display.INVALID_DISPLAY) {
+                    val settled = if (keepAppsAfterTask) {
+                        VScreenBackend.finishDisplay(shellId).isSuccess
+                    } else {
+                        false
+                    }
+                    if (!settled) {
+                        runCatching { VScreenBackend.release(shellId) }
+                    }
+                }
+                toRestoreShell.forEach { pkg -> runCatching { VScreenBackend.setAudioMuted(pkg, false) } }
+                if (toRestoreShell.isNotEmpty()) runCatching { VScreenBackend.restoreAllAudio() }
+            }
+        }
+        if (context != null && toRestoreRoot.isNotEmpty()) {
+            restoreRootMutedPackages(context.applicationContext, toRestoreRoot, rootAvailable)
         }
         if (resources != null) {
             thread(name = "eta-vd-cleanup", isDaemon = true) { resources.close() }
@@ -843,7 +928,9 @@ internal object VirtualDisplayController {
             val minIntervalMs = if (highFrequencyPreview) 30L else 160L
             val shouldUpdateUi = now - lastUiFrameAtElapsedMs >= minIntervalMs || latestFullBitmap == null
 
-            val bitmap = decodeImageToBitmap(image) ?: return
+            val rawBitmap = decodeImageToBitmap(image) ?: return
+            val rotation = readShellRotationForFrame()
+            val bitmap = rotateBitmapUpright(rawBitmap, rotation)
             var oldBitmap: Bitmap? = null
             synchronized(lock) {
                 if (sessionState.active == null || displayResources?.reader !== reader) {
@@ -852,12 +939,20 @@ internal object VirtualDisplayController {
                 }
                 oldBitmap = latestFullBitmap
                 latestFullBitmap = bitmap
-                if (shouldUpdateUi) {
-                    lastUiFrameAtElapsedMs = now
+                val current = mutableSnapshots.value
+                val dimsChanged = current.active && (
+                    current.width != bitmap.width ||
+                        current.height != bitmap.height ||
+                        current.rotation != rotation
+                    )
+                if (shouldUpdateUi || dimsChanged) {
+                    if (shouldUpdateUi) lastUiFrameAtElapsedMs = now
                     val previewBitmap = createUiPreviewBitmap(bitmap)
-                    val current = mutableSnapshots.value
                     if (current.active) {
                         mutableSnapshots.value = current.copy(
+                            width = bitmap.width,
+                            height = bitmap.height,
+                            rotation = rotation,
                             frame = previewBitmap.asImageBitmap(),
                             frameSequence = frameSequenceGenerator.incrementAndGet(),
                         )
@@ -872,6 +967,40 @@ internal object VirtualDisplayController {
         } finally {
             runCatching { image.close() }
         }
+    }
+
+    private fun readDisplayRotation(manager: DisplayManager?, displayId: Int): Int {
+        val dmRot = runCatching { manager?.getDisplay(displayId)?.rotation }.getOrNull()
+        if (dmRot != null) return dmRot
+        return runCatching { VScreenBackend.rotation(displayId).getOrNull()?.rotation }.getOrNull() ?: Surface.ROTATION_0
+    }
+
+    private fun readShellRotationForFrame(): Int {
+        val shellId = shellDisplayId
+        if (shellId == Display.INVALID_DISPLAY) return Surface.ROTATION_0
+        val dmRot = runCatching {
+            appContextOrNull?.getSystemService(DisplayManager::class.java)?.getDisplay(shellId)?.rotation
+        }.getOrNull()
+        if (dmRot != null) {
+            shellRotation = dmRot
+            return dmRot
+        }
+        return shellRotation
+    }
+
+    private fun rotateBitmapUpright(source: Bitmap, rotation: Int): Bitmap {
+        val degrees = when (rotation) {
+            Surface.ROTATION_90 -> -90f
+            Surface.ROTATION_180 -> 180f
+            Surface.ROTATION_270 -> 90f
+            else -> return source
+        }
+        val matrix = Matrix().apply { postRotate(degrees) }
+        val rotated = runCatching {
+            Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+        }.getOrNull() ?: return source
+        if (rotated !== source && !source.isRecycled) source.recycle()
+        return rotated
     }
 
     private fun decodeImageToBitmap(image: Image): Bitmap? {
@@ -1000,7 +1129,16 @@ internal object VirtualDisplayController {
 
         if (movedInProcess) return true
 
-        // 2. Root 特权桥调用 moveRootTaskToDisplay
+        // 2. 免 Root Stellar 服务迁移：通过 shell uid 2000 调用 moveRootTaskToDisplay 原位迁移
+        if (isShellDisplay(displayId)) {
+            val movedByDaemon = runCatching {
+                val taskId = VScreenBackend.topTaskId(displayId).getOrNull() ?: return@runCatching false
+                VScreenBackend.moveTask(taskId, Display.DEFAULT_DISPLAY).getOrDefault(false)
+            }.getOrDefault(false)
+            if (movedByDaemon) return true
+        }
+
+        // 3. Root 特权桥调用 moveRootTaskToDisplay
         if (rootAvailable()) {
             val apkPath = context.applicationInfo.sourceDir
             val cmd = "CLASSPATH=${DeviceToolContract.quote(apkPath)} app_process /system/bin " +
@@ -1050,15 +1188,24 @@ internal object VirtualDisplayController {
         packageName: String,
         rootAvailable: () -> Boolean,
     ) {
-        if (!rootAvailable() || !DeviceToolContract.validPackageName(packageName)) return
-        val added = synchronized(lock) { mutedPackages.add(packageName) }
+        if (!DeviceToolContract.validPackageName(packageName)) return
+        if (isShellDisplay(currentDisplayId())) {
+            val added = synchronized(lock) { shellMutedPackages.add(packageName) }
+            if (!added) return
+            thread(name = "etax-vscreen-audio-mute", isDaemon = true) {
+                runCatching { VScreenBackend.setAudioMuted(packageName, true) }
+            }
+            return
+        }
+        if (!rootAvailable()) return
+        val added = synchronized(lock) { rootMutedPackages.add(packageName) }
         if (!added) return
         val userId = DeviceToolContract.appUserId(context)
         thread(name = "eta-vd-audio-shield", isDaemon = true) {
             val exec = BoundedRootCommandExecutor(AndroidAgentLogger, rootAvailable = rootAvailable)
             try {
                 exec.execute(
-                    "cmd appops set --user $userId ${DeviceToolContract.quote(packageName)} TAKE_AUDIO_FOCUS ignore",
+                    "cmd appops set --user $userId ${DeviceToolContract.quote(packageName)} PLAY_AUDIO deny",
                     timeoutMillis = 3_000L,
                 )
             } catch (_: Throwable) {
@@ -1073,11 +1220,26 @@ internal object VirtualDisplayController {
         context: Context,
         rootAvailable: () -> Boolean,
     ) {
-        val toRestore = synchronized(lock) {
-            val copy = mutedPackages.toList()
-            mutedPackages.clear()
-            copy
+        val (toRestoreShell, toRestoreRoot) = synchronized(lock) {
+            val shellCopy = shellMutedPackages.toList().also { shellMutedPackages.clear() }
+            val rootCopy = rootMutedPackages.toList().also { rootMutedPackages.clear() }
+            shellCopy to rootCopy
         }
+        if (toRestoreShell.isNotEmpty()) {
+            thread(name = "etax-vscreen-audio-restore", isDaemon = true) {
+                toRestoreShell.forEach { pkg -> runCatching { VScreenBackend.setAudioMuted(pkg, false) } }
+            }
+        }
+        if (toRestoreRoot.isNotEmpty()) {
+            restoreRootMutedPackages(context, toRestoreRoot, rootAvailable)
+        }
+    }
+
+    private fun restoreRootMutedPackages(
+        context: Context,
+        toRestore: List<String>,
+        rootAvailable: () -> Boolean,
+    ) {
         if (toRestore.isEmpty() || !rootAvailable()) return
         val userId = DeviceToolContract.appUserId(context)
         thread(name = "eta-vd-audio-restore", isDaemon = true) {
@@ -1086,7 +1248,7 @@ internal object VirtualDisplayController {
                 for (pkg in toRestore) {
                     if (!DeviceToolContract.validPackageName(pkg)) continue
                     exec.execute(
-                        "cmd appops set --user $userId ${DeviceToolContract.quote(pkg)} TAKE_AUDIO_FOCUS allow",
+                        "cmd appops set --user $userId ${DeviceToolContract.quote(pkg)} PLAY_AUDIO allow",
                         timeoutMillis = 3_000L,
                     )
                 }

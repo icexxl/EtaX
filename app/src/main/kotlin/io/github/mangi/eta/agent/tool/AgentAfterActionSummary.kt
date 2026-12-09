@@ -82,5 +82,6 @@ internal object AgentAfterActionSummary {
             checked?.let { put("checked", it) }
             if (selected) put("selected", true)
             if (hint.isNotBlank()) put("hint", hint)
+            if (wheel) put("wheel", true)
         }
 }

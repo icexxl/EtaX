@@ -152,7 +152,9 @@ internal class SubagentExecutor(
                         .toString(),
                 )
             } else {
-                baseToolExecutor.execute(subCall)
+                io.github.icexxl.etax.enhance.safety.PaymentConfirmationContext.withUnattended {
+                    baseToolExecutor.execute(subCall)
+                }
             }
         }
 

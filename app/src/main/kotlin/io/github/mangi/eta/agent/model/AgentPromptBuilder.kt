@@ -125,6 +125,8 @@ internal object AgentPromptBuilder {
                     "scroll 的方向表示要显示的内容方向，例如 down 显示下方内容；" +
                     "任何工具返回 ACTION_OUTCOME_UNKNOWN 或 DIRECTION_MISMATCH 时，必须先重新观察，禁止直接重放动作；" +
                     "输入文本用 type_text：指定 index 可直接写入输入框，不必先点击；要搜索或发送时设 submit=true；中文、长文本直接传入，不要借助剪贴板；" +
+                    "遇到日期/时间/城市等滚轮控件（ui_nodes 中 wheel=true）优先一次调用 set_wheel(value=...)，不必手动一步步划；不依赖中间截图确认的多步连续点击/输入可用 do_steps 一次串联并在必要步附带 until；" +
+                    "若当前可用工具按渐进分组仅展开了核心组，如需界面操控（gui）、网页浏览器（browser）或终端与文件（terminal），可调用 enable_tool_group(group=...) 按需激活；" +
                     "用户明确要求发送消息时，直接使用通用 GUI 工具完成输入和点击发送，不让用户手动完成，也不追加二次确认；" +
                     "成功的点击、滑动、type_text 与按键会在结果的 after 字段附带动作后的新界面（observation_id 与精简节点），" +
                     "先读 after 判断是否生效：screen_changed=false 说明动作可能没起作用，应换目标或方式，不要原样重复；" +

@@ -24,6 +24,7 @@ internal class AgentContextSession(
     private val mainSessionId: String = operationId,
     private val messageProjector: ((JSONArray) -> JSONArray)? = null,
     private val enableCacheReuse: Boolean = false,
+    private val compactionConfigOverride: (() -> Pair<AgentModelClient.ModelConfig, AgentProviderClient>?)? = null,
 ) {
     private val contextWindow = config.knownContextWindow
     private var inputTokens: Int? = null
@@ -91,15 +92,19 @@ internal class AgentContextSession(
         val operation = java.util.UUID.randomUUID().toString()
         onEvent(AgentEvent.ContextCompaction(operation, AgentEvent.ContextCompaction.PHASE_STARTED, before))
         try {
+            val override = compactionConfigOverride?.invoke()
+            val compactionConfig = override?.first ?: config
+            val compactionProvider = override?.second ?: provider
+            val compactionCacheReuse = if (override != null) false else enableCacheReuse
             val outcome = AgentContextCompactor(
-                config = config,
-                provider = provider,
+                config = compactionConfig,
+                provider = compactionProvider,
                 controller = runController,
                 roleplay = roleplay,
                 mainTools = mainToolsProvider(),
                 mainSessionId = mainSessionId,
                 messageProjector = messageProjector,
-                enableCacheReuse = enableCacheReuse,
+                enableCacheReuse = compactionCacheReuse,
             ).compactWithOutcome(
                 messages, systemCount, sensitiveIds(),
             )

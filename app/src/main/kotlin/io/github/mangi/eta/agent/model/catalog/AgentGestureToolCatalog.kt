@@ -208,5 +208,109 @@ internal object AgentGestureToolCatalog {
                         .put("required", JSONArray().put("index").put("observation_id").put("direction"))
                 )
             )
+            .put(
+                AgentToolSchema.function(
+                    name = "set_wheel",
+                    description = "一次将时间、日期或城市等滚轮选择器（ui_nodes 中 wheel=true 或其内部一项）调节到指定目标值，自动判断最短转动方向并读回校验，避免多次微调。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    "index",
+                                    JSONObject()
+                                        .put("type", "integer")
+                                        .put("description", "同一次 observe_screen 返回的滚轮或滚轮项节点 index。")
+                                )
+                                .put(
+                                    "observation_id",
+                                    JSONObject()
+                                        .put("type", "string")
+                                        .put("description", "与 index 来自同一次最近 observe_screen 的 observation_id。")
+                                )
+                                .put(
+                                    "value",
+                                    JSONObject()
+                                        .put("type", "string")
+                                        .put("description", "目标值，如 \"2026\"、\"09\"、\"15分\"、\"上海\"。")
+                                )
+                        )
+                        .put("required", JSONArray().put("index").put("observation_id").put("value"))
+                )
+            )
+            .put(
+                AgentToolSchema.function(
+                    name = "do_steps",
+                    description = "一次顺序执行多个不依赖中间截图判断的连续 GUI/启动动作（最多 15 步），并可为每步附带事件驱动的 until 等待条件；遇到失败、意外切屏或用户新消息会立即停批，并仅在结束时附带一次 after 观察。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject()
+                                .put(
+                                    "steps",
+                                    JSONObject()
+                                        .put("type", "array")
+                                        .put("minItems", 1)
+                                        .put("maxItems", 15)
+                                        .put(
+                                            "items",
+                                            JSONObject()
+                                                .put("type", "object")
+                                                .put(
+                                                    "properties",
+                                                    JSONObject()
+                                                        .put(
+                                                            "tool",
+                                                            JSONObject()
+                                                                .put("type", "string")
+                                                                .put(
+                                                                    "enum",
+                                                                    JSONArray()
+                                                                        .put("tap")
+                                                                        .put("tap_area")
+                                                                        .put("tap_element")
+                                                                        .put("long_press")
+                                                                        .put("long_press_element")
+                                                                        .put("swipe")
+                                                                        .put("scroll")
+                                                                        .put("scroll_element")
+                                                                        .put("type_text")
+                                                                        .put("press_key")
+                                                                        .put("set_wheel")
+                                                                        .put("wait")
+                                                                        .put("launch_app")
+                                                                )
+                                                        )
+                                                        .put(
+                                                            "args",
+                                                            JSONObject()
+                                                                .put("type", "object")
+                                                                .put("description", "该步骤对应工具的参数对象。")
+                                                        )
+                                                        .put(
+                                                            "until",
+                                                            JSONObject()
+                                                                .put("type", "object")
+                                                                .put("description", "可选：该步执行后需等待的条件。")
+                                                                .put(
+                                                                    "properties",
+                                                                    JSONObject()
+                                                                        .put("text_appears", JSONObject().put("type", "string"))
+                                                                        .put("text_disappears", JSONObject().put("type", "string"))
+                                                                        .put("package_is", JSONObject().put("type", "string"))
+                                                                        .put("ui_changed", JSONObject().put("type", "boolean"))
+                                                                        .put("timeout_ms", JSONObject().put("type", "integer"))
+                                                                )
+                                                        )
+                                                )
+                                                .put("required", JSONArray().put("tool"))
+                                        )
+                                )
+                        )
+                        .put("required", JSONArray().put("steps"))
+                )
+            )
     }
 }

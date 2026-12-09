@@ -17,6 +17,7 @@ internal sealed interface AgentOverlayStatus {
     data object GeneratingAnswer : AgentOverlayStatus
     data object Stopping : AgentOverlayStatus
     data object Paused : AgentOverlayStatus
+    data object WaitingConfirmation : AgentOverlayStatus
     data object Continuing : AgentOverlayStatus
     data object Finishing : AgentOverlayStatus
     data object ContinuationUnavailable : AgentOverlayStatus
@@ -38,6 +39,7 @@ internal fun AgentOverlayStatus.localizedText(resources: Resources): String = wh
     AgentOverlayStatus.GeneratingAnswer -> resources.getString(R.string.overlay_generating_answer)
     AgentOverlayStatus.Stopping -> resources.getString(R.string.overlay_stopping)
     AgentOverlayStatus.Paused -> resources.getString(R.string.overlay_paused)
+    AgentOverlayStatus.WaitingConfirmation -> resources.getString(R.string.confirm_gate_waiting_status)
     AgentOverlayStatus.Continuing -> resources.getString(R.string.overlay_continuing)
     AgentOverlayStatus.Finishing -> resources.getString(R.string.overlay_finishing)
     AgentOverlayStatus.ContinuationUnavailable -> resources.getString(R.string.overlay_continuation_unavailable)
@@ -66,6 +68,8 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "swipe" -> R.string.tool_swipe
     "scroll" -> R.string.tool_scroll
     "scroll_element" -> R.string.tool_scroll_element
+    "set_wheel" -> R.string.tool_set_wheel
+    "do_steps" -> R.string.tool_do_steps
     "type_text", "input_text" -> R.string.tool_input_text
     "replace_text" -> R.string.tool_replace_text
     "clear_text" -> R.string.tool_clear_text
@@ -76,6 +80,7 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "wait" -> R.string.tool_wait
     "wait_for_text" -> R.string.tool_wait_for_text
     "wait_for_package" -> R.string.tool_wait_for_package
+    "enable_tool_group" -> R.string.tool_enable_tool_group
     "get_current_context" -> R.string.tool_current_context
     "open_system_panel" -> R.string.tool_open_system_panel
     "search_apps" -> R.string.tool_search_apps

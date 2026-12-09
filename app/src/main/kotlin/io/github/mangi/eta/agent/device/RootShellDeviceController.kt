@@ -1,5 +1,12 @@
 package io.github.mangi.eta.agent.device
 
+import io.github.icexxl.etax.enhance.ocr.OcrTextLine
+import io.github.icexxl.etax.enhance.ocr.ScreenOcrEngine
+import io.github.icexxl.etax.enhance.ocr.ScreenTreeQuality
+import io.github.icexxl.etax.enhance.ocr.TreeCheck
+import io.github.icexxl.etax.enhance.ocr.TreeNodeMetrics
+import io.github.icexxl.etax.enhance.ocr.TreeQuality
+import io.github.icexxl.etax.enhance.pace.GesturePacing
 import io.github.mangi.eta.agent.accessibility.AgentAccessibilityService
 import io.github.mangi.eta.agent.media.AgentImageCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
@@ -8,9 +15,12 @@ import io.github.mangi.eta.agent.virtualdisplay.CanvasRoutingPolicy
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.core.AgentLogger
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.os.SystemClock
 import android.view.Display
@@ -106,6 +116,7 @@ internal class RootShellDeviceController(
         val checked: Boolean? = null,
         val selected: Boolean = false,
         val hint: String = "",
+        val wheel: Boolean = false,
     ) {
         val centerX: Int get() = bounds.centerX()
         val centerY: Int get() = bounds.centerY()
@@ -145,6 +156,20 @@ internal class RootShellDeviceController(
             window = accessibilityObservation?.window,
             uiAutomatorPackageName = uiAutomatorDump?.nodes?.firstOrNull()?.packageName,
         )
+        val foregroundPkg = accessibilityObservation?.window?.packageName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: uiAutomatorDump?.nodes?.firstOrNull()?.packageName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: focus.optString("package_name").trim().takeIf { it.isNotEmpty() }
+        val blockedPkg = foregroundPkg?.takeIf {
+            io.github.icexxl.etax.enhance.safety.AppAccessStore.isBlocked(it)
+        }
+        if (blockedPkg != null) {
+            return Observation(
+                content = io.github.icexxl.etax.enhance.safety.AppAccessGate.deniedJson(blockedPkg, "observe_screen"),
+                image = null,
+                coordinateSpace = null,
+                elementObservation = null,
+            )
+        }
         val elementObservation = if (includeUiTree) {
             val accessibilitySnapshot = accessibilityObservation?.snapshot
             if (accessibilitySnapshot != null) {
@@ -191,8 +216,59 @@ internal class RootShellDeviceController(
                 }
             }
         }
-        val capture = if (includeScreenshot) captureScreenshot(displayId) else ScreenCapture.notRequested()
+        val metrics = if (includeUiTree) {
+            nodes.map { node ->
+                TreeNodeMetrics(
+                    text = node.text,
+                    desc = node.desc,
+                    hint = node.hint,
+                    clickable = node.clickable,
+                    editable = node.editable,
+                    left = node.bounds.left,
+                    top = node.bounds.top,
+                    right = node.bounds.right,
+                    bottom = node.bounds.bottom,
+                )
+            }
+        } else {
+            emptyList()
+        }
+        val initialTreeCheck = if (includeUiTree) {
+            ScreenTreeQuality.assess(
+                nodes = metrics,
+                screenWidth = display.first,
+                screenHeight = display.second,
+                isProtected = false,
+                hasWindow = accessibilityObservation?.status != AgentAccessibilityService.NodeSnapshotStatus.NO_WINDOW,
+                unreadableWindow = accessibilityObservation?.status == AgentAccessibilityService.NodeSnapshotStatus.ROOT_UNAVAILABLE,
+            )
+        } else {
+            null
+        }
+        val needOcr = includeUiTree && initialTreeCheck?.needsOcr == true
+        val observationCapture = captureForObservation(
+            displayId = displayId,
+            includeScreenshot = includeScreenshot,
+            runOcr = needOcr,
+        )
+        val capture = observationCapture.capture
         val image = capture.image
+        val ocrLines = if (needOcr && observationCapture.rawOcrLines != null) {
+            ScreenTreeQuality.filterAndDeduplicateOcrLines(
+                ocrLines = observationCapture.rawOcrLines,
+                treeNodes = metrics,
+            )
+        } else {
+            emptyList()
+        }
+        val finalTreeCheck = when {
+            initialTreeCheck == null -> null
+            observationCapture.secureWindowDetected -> TreeCheck(TreeQuality.PROTECTED, "secure_window")
+            else -> ScreenTreeQuality.refineWithOcr(
+                initial = initialTreeCheck,
+                missingLines = if (needOcr && observationCapture.rawOcrLines != null) ocrLines else null,
+            )
+        }
         val coordinateSpace = if (image?.width != null && image.height != null) {
             CoordinateSpace(
                 screenWidth = display.first,
@@ -233,7 +309,14 @@ internal class RootShellDeviceController(
                 "coordinate_contract",
                 if (coordinateSpace == null) {
                     JSONObject()
-                        .put("note", "坐标工具必须显式填写 coordinate_space：ui_nodes 的 center/bounds 用 screen；本次未附图")
+                        .put(
+                            "note",
+                            if (ocrLines.isNotEmpty()) {
+                                "坐标工具必须显式填写 coordinate_space：ui_nodes 的 center/bounds 用 screen，ocr_lines 的 bounds/center 用 normalized（0–999）；本次未附图"
+                            } else {
+                                "坐标工具必须显式填写 coordinate_space：ui_nodes 的 center/bounds 用 screen；本次未附图"
+                            },
+                        )
                 } else {
                     JSONObject()
                         .put("recommended_coordinate_space", "normalized")
@@ -270,6 +353,32 @@ internal class RootShellDeviceController(
             .put("ui_tree_note", ScreenObservationMetadata.uiTreeNote(uiTreeStatus, image != null))
             .put("ui_tree_truncated", elementObservation?.truncated ?: false)
             .put("ui_nodes", nodes.toJsonArray())
+            .apply {
+                if (finalTreeCheck != null) {
+                    put("tree_quality", (finalTreeCheck.quality ?: TreeQuality.ADEQUATE).wire)
+                    finalTreeCheck.reason?.let { put("tree_quality_reason", it) }
+                }
+                if (ocrLines.isNotEmpty()) {
+                    val ocrArray = JSONArray()
+                    ocrLines.forEach { line ->
+                        ocrArray.put(
+                            JSONObject()
+                                .put("text", line.text)
+                                .put(
+                                    "bounds",
+                                    JSONArray().put(line.left).put(line.top).put(line.right).put(line.bottom),
+                                )
+                                .put("center", JSONObject().put("x", line.centerX).put("y", line.centerY))
+                                .apply {
+                                    line.confidence?.let { put("confidence", it.toDouble()) }
+                                },
+                        )
+                    }
+                    put("ocr_lines", ocrArray)
+                    put("ocr_coordinate_space", "normalized")
+                    put("ocr_note", "ocr_lines 为本地离线文字识别补全结果（0–999 归一化坐标，可直接传给 tap / tap_area）")
+                }
+            }
             .put(
                 "screenshot",
                 if (image == null) {
@@ -286,7 +395,23 @@ internal class RootShellDeviceController(
         return Observation(json.toString(), image, elementObservation, coordinateSpace)
     }
 
+    internal fun currentNodesSnapshot(displayId: Int = Display.DEFAULT_DISPLAY): Pair<String, List<UiNode>>? {
+        val snapshot = AgentAccessibilityService.current()?.observeNodeSnapshot(
+            maxNodes = 120,
+            displayId = displayId,
+            includeNodes = true,
+        )?.snapshot ?: return null
+        return snapshot.packageName to snapshot.nodes.map { it.toUiNode() }
+    }
+
     fun tap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY): String {
+        if (VirtualDisplayController.isShellDisplay(displayId)) {
+            validatePoint(x, y, displayId)
+            if (VirtualDisplayController.injectBackendTap(displayId, x, y)) {
+                waitForUiSettle("tap")
+                return vscreenOkJson("tap", "VSCREEN_INJECT_TAP")
+            }
+        }
         if (AgentAccessibilityService.current() == null && !rootAvailable()) return accessibilityUnavailable()
         validatePoint(x, y, displayId)
         AgentAccessibilityService.current()?.let { service ->
@@ -304,9 +429,16 @@ internal class RootShellDeviceController(
     }
 
     fun longPress(x: Int, y: Int, durationMs: Int, displayId: Int = Display.DEFAULT_DISPLAY): String {
+        val duration = durationMs.coerceIn(300, 3_000)
+        if (VirtualDisplayController.isShellDisplay(displayId)) {
+            validatePoint(x, y, displayId)
+            if (VirtualDisplayController.injectBackendLongPress(displayId, x, y, duration)) {
+                waitForUiSettle("long_press")
+                return vscreenOkJson("long_press", "VSCREEN_INJECT_LONG_PRESS")
+            }
+        }
         if (AgentAccessibilityService.current() == null && !rootAvailable()) return accessibilityUnavailable()
         validatePoint(x, y, displayId)
-        val duration = durationMs.coerceIn(300, 3_000)
         AgentAccessibilityService.current()?.let { service ->
             val result = service.gestureTap(x.toFloat(), y.toFloat(), duration.toLong(), displayId = displayId)
             if (result.ok) {
@@ -329,10 +461,18 @@ internal class RootShellDeviceController(
         durationMs: Int,
         displayId: Int = Display.DEFAULT_DISPLAY,
     ): String {
+        val duration = durationMs.coerceIn(100, 2_000)
+        if (VirtualDisplayController.isShellDisplay(displayId)) {
+            validatePoint(x1, y1, displayId)
+            validatePoint(x2, y2, displayId)
+            if (VirtualDisplayController.injectBackendSwipe(displayId, x1, y1, x2, y2, duration)) {
+                waitForUiSettle("swipe")
+                return vscreenOkJson("swipe", "VSCREEN_INJECT_SWIPE")
+            }
+        }
         if (AgentAccessibilityService.current() == null && !rootAvailable()) return accessibilityUnavailable()
         validatePoint(x1, y1, displayId)
         validatePoint(x2, y2, displayId)
-        val duration = durationMs.coerceIn(100, 2_000)
         AgentAccessibilityService.current()?.let { service ->
             val result = service.gestureSwipe(
                 x1.toFloat(),
@@ -441,6 +581,133 @@ internal class RootShellDeviceController(
             json.put("tool", "clear_text").toString()
         }
 
+    fun tapWithHold(
+        x: Int,
+        y: Int,
+        holdMs: Long,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ): String {
+        if (holdMs <= 55L || VirtualDisplayController.isShellDisplay(displayId) || AgentAccessibilityService.current() == null) {
+            return tap(x, y, displayId)
+        }
+        validatePoint(x, y, displayId)
+        val service = AgentAccessibilityService.current()!!
+        val path = android.graphics.Path().apply {
+            moveTo(x.toFloat(), y.toFloat())
+            lineTo(x.toFloat(), y.toFloat())
+        }
+        val result = service.gesturePath(path, holdMs.coerceIn(30L, 200L), displayId)
+        if (result.ok) {
+            waitForUiSettle("tap")
+            return okJson("tap", result.method)
+        }
+        return tap(x, y, displayId)
+    }
+
+    fun executePacedStroke(
+        stroke: GesturePacing.Stroke,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+    ): String {
+        if (VirtualDisplayController.isShellDisplay(displayId)) {
+            if (
+                VirtualDisplayController.injectBackendTimedStroke(
+                    displayId = displayId,
+                    xs = stroke.toFloatXs(),
+                    ys = stroke.toFloatYs(),
+                    timesMs = stroke.toCumulativeTimesMs(),
+                )
+            ) {
+                waitForUiSettle("swipe")
+                return vscreenOkJson("swipe", "VSCREEN_INJECT_TIMED_STROKE")
+            }
+        }
+        AgentAccessibilityService.current()?.let { service ->
+            val result = service.gesturePath(stroke.toAndroidPath(), stroke.durationMs, displayId)
+            if (result.ok) {
+                waitForUiSettle("swipe")
+                return okJson("swipe", result.method)
+            }
+            if (result.code == "ACTION_OUTCOME_UNKNOWN") {
+                return nodeActionJson("swipe", result)
+            }
+        }
+        val first = stroke.points.first()
+        val last = stroke.points.last()
+        return swipe(
+            x1 = first.x.toInt(),
+            y1 = first.y.toInt(),
+            x2 = last.x.toInt(),
+            y2 = last.y.toInt(),
+            durationMs = stroke.durationMs.toInt(),
+            displayId = displayId,
+        )
+    }
+
+    fun setWheel(
+        observation: ElementObservation,
+        index: Int,
+        value: String,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+        checkCancelled: () -> Unit = {},
+    ): String {
+        val snapshot = observation.accessibilitySnapshot
+            ?: return errorJson("ACCESSIBILITY_UNAVAILABLE", "滚轮调节需要无障碍节点快照，请先重新观察屏幕")
+        val service = AgentAccessibilityService.current()
+            ?: return errorJson("ACCESSIBILITY_UNAVAILABLE", "无障碍服务已断开，请重新观察屏幕")
+
+        val outcomeResult = service.setWheelValue(
+            snapshot = snapshot,
+            index = index,
+            targetValue = value,
+            drag = { pts, slow ->
+                if (pts.size < 2) {
+                    false
+                } else {
+                    val durationMs = if (slow) 950L else 280L
+                    val stroke = GesturePacing.Instant.stroke(
+                        path = pts.map { it.first.toDouble() to it.second.toDouble() },
+                        durationMs = durationMs,
+                    )
+                    if (VirtualDisplayController.isShellDisplay(displayId)) {
+                        VirtualDisplayController.injectBackendTimedStroke(
+                            displayId = displayId,
+                            xs = stroke.toFloatXs(),
+                            ys = stroke.toFloatYs(),
+                            timesMs = stroke.toCumulativeTimesMs(),
+                        )
+                    } else {
+                        service.gesturePath(stroke.toAndroidPath(), durationMs, displayId).ok
+                    }
+                }
+            },
+            readOcr = {
+                captureForObservation(displayId, includeScreenshot = false, runOcr = true).rawOcrLines
+            },
+            checkInterrupted = checkCancelled,
+        )
+        return outcomeResult.fold(
+            onSuccess = { outcome ->
+                waitForUiSettle("scroll")
+                JSONObject()
+                    .put("ok", true)
+                    .put("tool", "set_wheel")
+                    .put("method", outcome.method)
+                    .put("attempts", outcome.attempts)
+                    .apply {
+                        outcome.current?.let { put("current", it) }
+                        outcome.previous?.let { put("previous", it) }
+                    }
+                    .toString()
+            },
+            onFailure = { err ->
+                val parts = err.message.orEmpty().split("|", limit = 2)
+                val code = parts.getOrNull(0)?.ifBlank { "WHEEL_FAILED" } ?: "WHEEL_FAILED"
+                val message = parts.getOrNull(1)?.ifBlank { "滚轮调整失败" } ?: "滚轮调整失败"
+                errorJson(code, message)
+            },
+        )
+    }
+
     fun tapElement(observation: ElementObservation, index: Int): String {
         val snapshot = observation.accessibilitySnapshot
         if (snapshot != null) {
@@ -545,7 +812,54 @@ internal class RootShellDeviceController(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ): String {
         val normalized = button.uppercase()
-        if (normalized == "PASTE" && !rootAvailable()) return rootRequired()
+        val isShell = VirtualDisplayController.isShellDisplay(displayId)
+        if (normalized == "PASTE" && !rootAvailable() && !isShell) return rootRequired()
+        if (isShell) {
+            when (normalized) {
+                "ENTER" -> {
+                    AgentAccessibilityService.current()?.let { service ->
+                        val result = service.imeEnter(displayId = displayId)
+                        if (result.ok) {
+                            waitForUiSettle("press_key")
+                            return nodeActionJson("press_key", result).let {
+                                JSONObject(it).put("button", normalized).toString()
+                            }
+                        }
+                    }
+                    if (VirtualDisplayController.injectShellKey(displayId, 66)) {
+                        waitForUiSettle("press_key")
+                        return vscreenOkJson("press_key", "VSCREEN_INJECT_KEY", normalized)
+                    }
+                }
+                "BACK" -> {
+                    if (VirtualDisplayController.injectShellKey(displayId, 4)) {
+                        waitForUiSettle("press_key")
+                        return vscreenOkJson("press_key", "VSCREEN_INJECT_KEY", normalized)
+                    }
+                    return errorJson("ACTION_FAILED", "免 Root 虚拟屏 BACK 键注入失败，未回落到主屏")
+                }
+                "HOME" -> {
+                    if (VirtualDisplayController.injectShellKey(displayId, 3)) {
+                        waitForUiSettle("press_key")
+                        return vscreenOkJson("press_key", "VSCREEN_INJECT_KEY", normalized)
+                    }
+                    return errorJson("ACTION_FAILED", "免 Root 虚拟屏 HOME 键注入失败，未回落到主屏")
+                }
+                "RECENTS" -> {
+                    if (VirtualDisplayController.injectShellKey(displayId, 187)) {
+                        waitForUiSettle("press_key")
+                        return vscreenOkJson("press_key", "VSCREEN_INJECT_KEY", normalized)
+                    }
+                    return errorJson("ACTION_FAILED", "免 Root 虚拟屏 RECENTS 键注入失败，未回落到主屏")
+                }
+                "PASTE" -> {
+                    if (VirtualDisplayController.injectShellKey(displayId, 279)) {
+                        waitForUiSettle("press_key")
+                        return vscreenOkJson("press_key", "VSCREEN_INJECT_KEY", normalized)
+                    }
+                }
+            }
+        }
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
         AgentAccessibilityService.current()?.let { service ->
             when (normalized) {
@@ -824,53 +1138,57 @@ internal class RootShellDeviceController(
         return inputCommand(command, "open_system_panel")
     }
 
-    private fun captureScreenshot(displayId: Int = Display.DEFAULT_DISPLAY): ScreenCapture {
+    private data class ObservationCapture(
+        val capture: ScreenCapture,
+        val rawOcrLines: List<OcrTextLine>? = null,
+        val secureWindowDetected: Boolean = false,
+    )
+
+    private fun captureForObservation(
+        displayId: Int,
+        includeScreenshot: Boolean,
+        runOcr: Boolean,
+    ): ObservationCapture {
+        if (!includeScreenshot && !runOcr) {
+            return ObservationCapture(ScreenCapture.notRequested())
+        }
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
             val vdBitmap = VirtualDisplayController.captureScreenshotBitmap()
             if (vdBitmap != null) {
-                val image = try {
-                    runCatching {
-                        AgentImageCodec.fromScreenBitmap(vdBitmap, source = "screen")
-                    }.getOrNull()
-                } finally {
-                    vdBitmap.recycle()
-                }
-                if (image != null && image.bytes > 0) {
-                    return ScreenCapture(
-                        image = image,
-                        source = "virtual_display",
-                        complete = true,
-                        partial = false,
-                        expectedWindows = 1,
-                        capturedWindows = 1,
-                    )
-                }
+                return finishBitmapCapture(
+                    bitmap = vdBitmap,
+                    source = "virtual_display",
+                    complete = true,
+                    partial = false,
+                    expectedWindows = 1,
+                    capturedWindows = 1,
+                    includeScreenshot = includeScreenshot,
+                    runOcr = runOcr,
+                )
             }
             val a11yResult = AgentAccessibilityService.current()?.captureDisplayScreenshot(displayId)
             val a11yBitmap = a11yResult?.bitmap
             if (a11yBitmap != null) {
-                val image = try {
-                    runCatching {
-                        AgentImageCodec.fromScreenBitmap(a11yBitmap, source = "screen")
-                    }.getOrNull()
-                } finally {
-                    a11yBitmap.recycle()
-                }
-                if (image != null && image.bytes > 0) {
-                    return ScreenCapture(
-                        image = image,
-                        source = "accessibility",
-                        complete = a11yResult.complete,
-                        partial = a11yResult.partial,
-                        expectedWindows = 1,
-                        capturedWindows = 1,
-                    )
-                }
+                return finishBitmapCapture(
+                    bitmap = a11yBitmap,
+                    source = "accessibility",
+                    complete = a11yResult.complete,
+                    partial = a11yResult.partial,
+                    expectedWindows = 1,
+                    capturedWindows = 1,
+                    includeScreenshot = includeScreenshot,
+                    runOcr = runOcr,
+                )
             }
-            return ScreenCapture.failed(source = "virtual_display", code = "SCREENSHOT_UNAVAILABLE")
+            return ObservationCapture(
+                capture = if (includeScreenshot) {
+                    ScreenCapture.failed(source = "virtual_display", code = "SCREENSHOT_UNAVAILABLE")
+                } else {
+                    ScreenCapture.notRequested()
+                },
+            )
         }
         val excludedPackages = screenshotExcludedPackages()
-        // 优先逐窗口截图以排除 Eta 浮层。
         val service = AgentAccessibilityService.current()
         if (service != null) {
             val captureStartedAt = SystemClock.elapsedRealtime()
@@ -880,49 +1198,31 @@ internal class RootShellDeviceController(
             val bitmap = result?.bitmap
             if (bitmap != null) {
                 val capturedAt = SystemClock.elapsedRealtime()
-                val image = try {
-                    runCatching {
-                        AgentImageCodec.fromScreenBitmap(bitmap, source = "screen")
-                    }.onFailure { throwable ->
-                        logger.warn(
-                            "Agent device action=encode_screenshot outcome=failed " +
-                                "source=accessibility type=${throwable.javaClass.simpleName}"
-                        )
-                    }.getOrNull()
-                } finally {
-                    bitmap.recycle()
-                }
-                if (image != null) {
-                    logger.debug {
-                        "Agent device action=capture_screenshot outcome=completed source=accessibility " +
-                            "capture_ms=${capturedAt - captureStartedAt} " +
-                            "encode_ms=${SystemClock.elapsedRealtime() - capturedAt} " +
-                            "image=${image.width}x${image.height} bytes=${image.bytes}"
-                    }
-                }
-                if (image != null && image.bytes > 0) {
-                    return ScreenCapture(
-                        image = image,
-                        source = "accessibility",
-                        complete = result.complete,
-                        partial = result.partial,
-                        expectedWindows = result.expectedWindows,
-                        capturedWindows = result.capturedWindows,
-                        missingWindowIds = result.missingWindowIds,
-                        failureCodes = result.failureCodes,
-                        timedOut = result.timedOut,
-                        criticalWindowMissing = result.criticalWindowMissing,
-                    )
-                }
+                return finishBitmapCapture(
+                    bitmap = bitmap,
+                    source = "accessibility",
+                    complete = result.complete,
+                    partial = result.partial,
+                    expectedWindows = result.expectedWindows,
+                    capturedWindows = result.capturedWindows,
+                    missingWindowIds = result.missingWindowIds,
+                    failureCodes = result.failureCodes,
+                    timedOut = result.timedOut,
+                    criticalWindowMissing = result.criticalWindowMissing,
+                    captureStartedAt = captureStartedAt,
+                    capturedAt = capturedAt,
+                    includeScreenshot = includeScreenshot,
+                    runOcr = runOcr,
+                )
             }
             if (result?.criticalWindowMissing == true) {
                 logger.warn(
                     "Agent device action=capture_screenshot outcome=failed " +
                         "reason=critical_window_missing failures=${result.failureCodes.size}"
                 )
-                return ScreenCapture(
+                val criticalCapture = ScreenCapture(
                     image = null,
-                    source = "accessibility",
+                    source = if (includeScreenshot) "accessibility" else "none",
                     complete = false,
                     partial = false,
                     expectedWindows = result.expectedWindows,
@@ -931,6 +1231,26 @@ internal class RootShellDeviceController(
                     failureCodes = result.failureCodes,
                     timedOut = result.timedOut,
                     criticalWindowMissing = true,
+                    requested = includeScreenshot,
+                )
+                return ObservationCapture(
+                    capture = criticalCapture,
+                    secureWindowDetected = result.failureCodes.values.any {
+                        it == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+                    },
+                )
+            }
+            if (result?.failureCodes?.values?.any {
+                    it == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+                } == true && !rootAvailable()
+            ) {
+                return ObservationCapture(
+                    capture = if (includeScreenshot) {
+                        ScreenCapture.failed(source = "accessibility", code = "SCREENSHOT_PROTECTED")
+                    } else {
+                        ScreenCapture.notRequested()
+                    },
+                    secureWindowDetected = true,
                 )
             }
         }
@@ -941,17 +1261,17 @@ internal class RootShellDeviceController(
                 criticalWindowMissing = false,
             )
         ) {
+            if (!includeScreenshot) return ObservationCapture(ScreenCapture.notRequested())
             val code = "SCREENSHOT_UNAVAILABLE"
             logger.debug {
                 "Agent device action=capture_screenshot outcome=unavailable " +
                     "code=$code excludedPackages=${excludedPackages.size}"
             }
-            return ScreenCapture.failed(source = "accessibility", code = code)
+            return ObservationCapture(ScreenCapture.failed(source = "accessibility", code = code))
         }
         logger.debug {
             "Agent device action=capture_screenshot outcome=fallback source=root"
         }
-        // 无需排除入口窗口时才回退 root screencap；否则宁可返回无图，也不把错误浮窗交给模型。
         val result = runSuBytes("screencap -p", timeoutSeconds = 8)
         if (result.exitCode != 0 || result.output.isEmpty()) {
             logger.warn(
@@ -959,30 +1279,121 @@ internal class RootShellDeviceController(
                     "exitCode=${result.exitCode} outputBytes=${result.output.size} " +
                     "errorChars=${result.stderr.length}"
             )
-            return ScreenCapture.failed(source = "root")
+            return ObservationCapture(
+                capture = if (includeScreenshot) ScreenCapture.failed(source = "root") else ScreenCapture.notRequested(),
+            )
         }
         val encodeStartedAt = SystemClock.elapsedRealtime()
-        val image = runCatching {
-            AgentImageCodec.fromScreenBytes(result.output, source = "screen")
-        }.onFailure { throwable ->
-            logger.warn(
-                "Agent device action=encode_screenshot outcome=failed source=root " +
-                    "type=${throwable.javaClass.simpleName}"
-            )
-        }.getOrNull() ?: return ScreenCapture.failed(source = "root")
-        logger.debug {
-            "Agent device action=capture_screenshot outcome=completed source=root " +
-                "encode_ms=${SystemClock.elapsedRealtime() - encodeStartedAt} " +
-                "image=${image.width}x${image.height} bytes=${image.bytes}"
+        val image = if (includeScreenshot) {
+            runCatching {
+                AgentImageCodec.fromScreenBytes(result.output, source = "screen")
+            }.onFailure { throwable ->
+                logger.warn(
+                    "Agent device action=encode_screenshot outcome=failed source=root " +
+                        "type=${throwable.javaClass.simpleName}"
+                )
+            }.getOrNull() ?: return ObservationCapture(ScreenCapture.failed(source = "root"))
+        } else {
+            null
         }
-        return ScreenCapture(
-            image = image,
-            source = "root",
-            complete = true,
-            partial = false,
-            expectedWindows = 1,
-            capturedWindows = 1,
-        )
+        if (image != null) {
+            logger.debug {
+                "Agent device action=capture_screenshot outcome=completed source=root " +
+                    "encode_ms=${SystemClock.elapsedRealtime() - encodeStartedAt} " +
+                    "image=${image.width}x${image.height} bytes=${image.bytes}"
+            }
+        }
+        val ocrLines = if (runOcr) {
+            val decoded = runCatching {
+                BitmapFactory.decodeByteArray(result.output, 0, result.output.size)
+            }.getOrNull()
+            if (decoded != null) ScreenOcrEngine.readBlocking(decoded) else null
+        } else {
+            null
+        }
+        val capture = if (includeScreenshot) {
+            ScreenCapture(
+                image = image,
+                source = "root",
+                complete = true,
+                partial = false,
+                expectedWindows = 1,
+                capturedWindows = 1,
+            )
+        } else {
+            ScreenCapture.notRequested()
+        }
+        return ObservationCapture(capture = capture, rawOcrLines = ocrLines)
+    }
+
+    private fun finishBitmapCapture(
+        bitmap: Bitmap,
+        source: String,
+        complete: Boolean,
+        partial: Boolean,
+        expectedWindows: Int,
+        capturedWindows: Int,
+        missingWindowIds: List<Int> = emptyList(),
+        failureCodes: Map<Int, Int> = emptyMap(),
+        timedOut: Boolean = false,
+        criticalWindowMissing: Boolean = false,
+        captureStartedAt: Long = 0L,
+        capturedAt: Long = 0L,
+        includeScreenshot: Boolean,
+        runOcr: Boolean,
+    ): ObservationCapture {
+        var encodedImage: AgentModelClient.ModelImage? = null
+        var ocrLines: List<OcrTextLine>? = null
+        try {
+            if (includeScreenshot) {
+                encodedImage = runCatching {
+                    AgentImageCodec.fromScreenBitmap(bitmap, source = "screen")
+                }.onFailure { throwable ->
+                    logger.warn(
+                        "Agent device action=encode_screenshot outcome=failed source=$source " +
+                            "type=${throwable.javaClass.simpleName}"
+                    )
+                }.getOrNull()
+                if (encodedImage != null && capturedAt > 0L) {
+                    logger.debug {
+                        "Agent device action=capture_screenshot outcome=completed source=$source " +
+                            "capture_ms=${capturedAt - captureStartedAt} " +
+                            "encode_ms=${SystemClock.elapsedRealtime() - capturedAt} " +
+                            "image=${encodedImage.width}x${encodedImage.height} bytes=${encodedImage.bytes}"
+                    }
+                }
+            }
+            if (runOcr) {
+                // Always run OCR after optional encoding and recycle before leaving try/finally.
+                ocrLines = ScreenOcrEngine.readBlocking(bitmap)
+            }
+        } finally {
+            if (!bitmap.isRecycled) {
+                bitmap.recycle()
+            }
+        }
+        val capture = if (!includeScreenshot) {
+            ScreenCapture.notRequested()
+        } else if (encodedImage != null && encodedImage.bytes > 0) {
+            ScreenCapture(
+                image = encodedImage,
+                source = source,
+                complete = complete,
+                partial = partial,
+                expectedWindows = expectedWindows,
+                capturedWindows = capturedWindows,
+                missingWindowIds = missingWindowIds,
+                failureCodes = failureCodes,
+                timedOut = timedOut,
+                criticalWindowMissing = criticalWindowMissing,
+            )
+        } else {
+            ScreenCapture.failed(
+                source = if (source == "virtual_display") "virtual_display" else source,
+                code = if (source == "virtual_display") "SCREENSHOT_UNAVAILABLE" else null,
+            )
+        }
+        return ObservationCapture(capture = capture, rawOcrLines = ocrLines)
     }
 
     private data class UiNodeDump(
@@ -1334,6 +1745,7 @@ internal class RootShellDeviceController(
                 checked?.let { put("checked", it) }
                 if (selected) put("selected", true)
                 if (hint.isNotBlank()) put("hint", hint)
+                if (wheel) put("wheel", true)
             }
 
     private fun XmlPullParser.attr(name: String): String =
@@ -1512,6 +1924,15 @@ internal class RootShellDeviceController(
             .put("executor", executor)
             .toString()
 
+    private fun vscreenOkJson(tool: String, method: String, button: String? = null): String =
+        JSONObject()
+            .put("ok", true)
+            .put("tool", tool)
+            .put("executor", "vscreen")
+            .put("method", method)
+            .apply { if (button != null) put("button", button) }
+            .toString()
+
     private fun matches(value: String, needle: String, matchMode: String): Boolean =
         when (matchMode.lowercase()) {
             "exact" -> value == needle
@@ -1539,6 +1960,7 @@ internal class RootShellDeviceController(
             checked = checked,
             selected = selected,
             hint = hint,
+            wheel = wheel,
         )
 
     private data class ShellTextResult(val exitCode: Int, val output: String)

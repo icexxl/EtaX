@@ -17,15 +17,68 @@ internal class AgentRunController {
     val isCancelled: Boolean
         get() = cancelled
 
+    data class PendingConfirmation(
+        val requestId: String,
+        val actionSummary: String,
+        val reason: String,
+        val packageName: String = "",
+        val nodeText: String = "",
+    )
+
     private val lock = ReentrantLock()
     private val pauseCondition = lock.newCondition()
+    private val confirmationCondition = lock.newCondition()
     private val steeringMessages = ArrayDeque<String>()
     private var acceptingSteering = true
     @Volatile
     private var paused = false
+    private var pendingConfirmation: PendingConfirmation? = null
+    private var confirmationDecision: Boolean? = null
 
     val isPaused: Boolean
         get() = paused
+
+    fun currentPendingConfirmation(): PendingConfirmation? =
+        lock.withLock { pendingConfirmation }
+
+    fun awaitConfirmation(
+        pending: PendingConfirmation,
+        timeoutMs: Long = 120_000L,
+    ): Boolean {
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceAtLeast(1L))
+        lock.withLock {
+            if (cancelled) throw AgentRunCancelledException()
+            pendingConfirmation = pending
+            confirmationDecision = null
+            try {
+                while (confirmationDecision == null && !cancelled) {
+                    val remainingNs = deadlineNs - System.nanoTime()
+                    if (remainingNs <= 0L) return false
+                    try {
+                        confirmationCondition.awaitNanos(remainingNs)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        if (cancelled) throw AgentRunCancelledException()
+                        return false
+                    }
+                }
+                if (cancelled) throw AgentRunCancelledException()
+                return confirmationDecision == true
+            } finally {
+                pendingConfirmation = null
+                confirmationDecision = null
+            }
+        }
+    }
+
+    fun resolveConfirmation(requestId: String, approved: Boolean): Boolean =
+        lock.withLock {
+            val current = pendingConfirmation ?: return false
+            if (current.requestId != requestId) return false
+            confirmationDecision = approved
+            confirmationCondition.signalAll()
+            true
+        }
 
     fun cancel() {
         lock.withLock {
@@ -33,7 +86,10 @@ internal class AgentRunController {
             acceptingSteering = false
             steeringMessages.clear()
             paused = false
+            pendingConfirmation = null
+            confirmationDecision = false
             pauseCondition.signalAll()
+            confirmationCondition.signalAll()
         }
         resources.forEach { resource ->
             runCatching { resource.cancel() }

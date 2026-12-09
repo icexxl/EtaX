@@ -125,6 +125,7 @@ internal object ProviderRepository {
         }
         if (!deleted) return
         SettingsDataStore.clearSelectedModelIdForProvider(id)
+        io.github.icexxl.etax.enhance.model.ModelGroupRepository.pruneDeletedProvider(id)
         repairSelection()
     }
 

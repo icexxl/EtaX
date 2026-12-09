@@ -45,6 +45,13 @@ internal class AgentExecutionService : Service() {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CONFIRMATION_CHANNEL,
+                getString(R.string.confirm_gate_title),
+                NotificationManager.IMPORTANCE_HIGH,
+            ),
+        )
         ensureForeground()
     }
 
@@ -304,6 +311,7 @@ internal class AgentExecutionService : Service() {
     private fun AgentOverlayStatus.shortText(): String = when (this) {
         is AgentOverlayStatus.RunningTool, is AgentOverlayStatus.HostedToolRunning -> getString(R.string.execution_chip_running)
         AgentOverlayStatus.Paused -> getString(R.string.overlay_paused)
+        AgentOverlayStatus.WaitingConfirmation -> getString(R.string.confirm_gate_waiting_chip)
         AgentOverlayStatus.Stopping -> getString(R.string.overlay_stopping)
         AgentOverlayStatus.GeneratingAnswer -> getString(R.string.execution_chip_answering)
         AgentOverlayStatus.ResultReady -> getString(R.string.execution_chip_completed)
@@ -325,8 +333,10 @@ internal class AgentExecutionService : Service() {
         const val OPENCLAW_LEASE_ID = "openclaw-run"
         private const val CHANNEL = "eta_execution"
         private const val COMPLETION_CHANNEL = "eta_execution_completion"
+        private const val CONFIRMATION_CHANNEL = "eta_confirmation_alert"
         private const val NOTIFICATION_ID = 1107
         private const val COMPLETION_NOTIFICATION_ID = 1108
+        private const val CONFIRMATION_NOTIFICATION_ID = 1109
         private const val COMPLETION_LEASE_ID = "run-completion-grace"
         private const val ACTION_STOP = "io.github.mangi.eta.action.STOP_USER_EXECUTION"
         private const val ACTION_DISMISS_COMPLETION = "io.github.mangi.eta.action.DISMISS_EXECUTION_COMPLETION"
@@ -633,6 +643,64 @@ internal class AgentExecutionService : Service() {
                 leases.release(id)
                 AndroidAgentLogger.warn("Execution service start rejected: type=${failure.safeLogType()}")
                 false
+            }
+        }
+
+        fun showConfirmationAlert(
+            context: Context,
+            actionSummary: String,
+            reason: String,
+            conversationId: String = "",
+            archivedSource: String = "",
+            archivedKey: String = "",
+        ) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (!manager.areNotificationsEnabled()) return
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CONFIRMATION_CHANNEL,
+                    context.getString(R.string.confirm_gate_title),
+                    NotificationManager.IMPORTANCE_HIGH,
+                ),
+            )
+            val openIntent = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .apply {
+                    when {
+                        conversationId.isNotBlank() -> {
+                            action = MainActivity.ACTION_OPEN_CONVERSATION_ID
+                            putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationId)
+                        }
+                        archivedSource.isNotBlank() && archivedKey.isNotBlank() -> {
+                            action = MainActivity.ACTION_OPEN_ARCHIVED_CONVERSATION
+                            putExtra(MainActivity.EXTRA_HANDOFF_SOURCE, archivedSource)
+                            putExtra(MainActivity.EXTRA_CONVERSATION_KEY, archivedKey)
+                        }
+                    }
+                }
+            val open = PendingIntent.getActivity(
+                context,
+                5,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val detail = listOf(actionSummary, reason).filter { it.isNotBlank() }.joinToString(" · ")
+            val builder = Notification.Builder(context, CONFIRMATION_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setColor(BRAND_COLOR)
+                .setContentTitle(context.getString(R.string.confirm_gate_notification_title))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+            if (detail.isNotBlank()) {
+                builder.setContentText(detail).setStyle(Notification.BigTextStyle().bigText(detail))
+            }
+            manager.notify(CONFIRMATION_NOTIFICATION_ID, builder.build())
+        }
+
+        fun clearConfirmationAlert(context: Context) {
+            runCatching {
+                context.getSystemService(NotificationManager::class.java)
+                    ?.cancel(CONFIRMATION_NOTIFICATION_ID)
             }
         }
 

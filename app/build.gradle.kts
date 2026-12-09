@@ -46,8 +46,8 @@ android {
         minSdk = 34
         targetSdk = 37
         // EtaX 保持自己的单调版本序列，不采用上游日期版本号（跟随上游 4.0 大版本升级至 2.0.x）。
-        versionCode = 20003
-        versionName = "2.0.3"
+        versionCode = 20004
+        versionName = "2.0.4"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -206,6 +206,9 @@ dependencies {
     implementation(libs.nimbus.jose.jwt)
     implementation(libs.okhttp.sse)
     implementation(libs.firebase.messaging)
+    implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.text.recognition.chinese)
+    implementation(libs.androidx.webkit)
 
     // Kotlinx Serialization：Provider 设置与运行时配置 JSON
     implementation(libs.kotlinx.serialization.json)

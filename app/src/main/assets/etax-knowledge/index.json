@@ -1,0 +1,1393 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "kind": "app",
+      "name": "alibaba-1688",
+      "display": "阿里巴巴",
+      "packages": [
+        "com.alibaba.wireless"
+      ],
+      "domains": [],
+      "aliases": [
+        "1688",
+        "阿里巴巴",
+        "阿里巴巴1688",
+        "阿里1688"
+      ],
+      "pace": "",
+      "description": "采购批发、找货源、找工厂、供应商与一件代发",
+      "path": "apps/alibaba-1688/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "alipay",
+      "display": "支付宝",
+      "packages": [
+        "com.eg.android.AlipayGphone"
+      ],
+      "domains": [],
+      "aliases": [
+        "支付宝",
+        "Alipay"
+      ],
+      "pace": "",
+      "description": "付款码、收付款、账单与余额等资金和本地生活服务",
+      "path": "apps/alipay/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "amazon",
+      "display": "Amazon",
+      "packages": [
+        "com.amazon.mShop.android.shopping"
+      ],
+      "domains": [],
+      "aliases": [
+        "Amazon",
+        "亚马逊",
+        "amazon"
+      ],
+      "pace": "",
+      "description": "全球电商购物:商品搜索、比价、购物车与订单跟踪",
+      "path": "apps/amazon/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "android-settings",
+      "display": "Android 设置",
+      "packages": [
+        "com.android.settings"
+      ],
+      "domains": [],
+      "aliases": [
+        "系统设置",
+        "手机设置",
+        "Android Settings",
+        "Settings",
+        "设置"
+      ],
+      "pace": "",
+      "description": "安卓系统设置,管理网络、显示、权限、账号和系统信息",
+      "path": "apps/android-settings/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "baidu",
+      "display": "百度",
+      "packages": [
+        "com.baidu.searchbox"
+      ],
+      "domains": [],
+      "aliases": [
+        "百度App",
+        "百度搜索",
+        "Baidu"
+      ],
+      "pace": "",
+      "description": "搜索、资讯、热搜、视频与小说等内容服务",
+      "path": "apps/baidu/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "baijiahao",
+      "display": "百家号",
+      "packages": [
+        "com.baidu.baijia"
+      ],
+      "domains": [],
+      "aliases": [
+        "百家号",
+        "Baijiahao",
+        "baijiahao",
+        "百度百家号"
+      ],
+      "pace": "",
+      "description": "百度的内容创作者 App,发布图文和视频、管理作品、看数据和收益",
+      "path": "apps/baijiahao/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "bilibili",
+      "display": "哔哩哔哩",
+      "packages": [
+        "tv.danmaku.bili"
+      ],
+      "domains": [],
+      "aliases": [
+        "B站",
+        "哔哩哔哩",
+        "bilibili",
+        "b站"
+      ],
+      "pace": "",
+      "description": "视频社区 App,看视频、评论和实测内容",
+      "path": "apps/bilibili/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "boss-zhipin",
+      "display": "BOSS直聘",
+      "packages": [
+        "com.hpbr.bosszhipin"
+      ],
+      "domains": [],
+      "aliases": [
+        "BOSS直聘",
+        "Boss直聘",
+        "boss直聘",
+        "BOSS",
+        "直聘",
+        "bosszhipin"
+      ],
+      "pace": "careful",
+      "description": "招聘求职 App：搜职位、看详情、直接与招聘人沟通、发简历",
+      "path": "apps/boss-zhipin/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "chatgpt",
+      "display": "ChatGPT",
+      "packages": [
+        "com.openai.chatgpt"
+      ],
+      "domains": [],
+      "aliases": [
+        "ChatGPT",
+        "chatgpt",
+        "OpenAI"
+      ],
+      "pace": "",
+      "description": "OpenAI 官方对话 AI:文本问答、语音对话与多模态识图",
+      "path": "apps/chatgpt/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "chrome",
+      "display": "Chrome",
+      "packages": [
+        "com.android.chrome"
+      ],
+      "domains": [],
+      "aliases": [
+        "Chrome",
+        "谷歌浏览器",
+        "chrome"
+      ],
+      "pace": "",
+      "description": "手机上的网页浏览器",
+      "path": "apps/chrome/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "dedao",
+      "display": "得到",
+      "packages": [
+        "com.luojilab.player"
+      ],
+      "domains": [],
+      "aliases": [
+        "得到",
+        "Dedao",
+        "dedao",
+        "得到App"
+      ],
+      "pace": "",
+      "description": "知识课程、听书、电子书和学习社区",
+      "path": "apps/dedao/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "dianping",
+      "display": "大众点评",
+      "packages": [
+        "com.dianping.v1"
+      ],
+      "domains": [],
+      "aliases": [
+        "大众点评",
+        "点评",
+        "Dianping"
+      ],
+      "pace": "",
+      "description": "查找本地商户、评价、榜单、团购与生活服务内容",
+      "path": "apps/dianping/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "discord",
+      "display": "Discord",
+      "packages": [
+        "com.discord"
+      ],
+      "domains": [],
+      "aliases": [
+        "Discord",
+        "discord",
+        "DC",
+        "开黑"
+      ],
+      "pace": "",
+      "description": "社群与语音文字聊天:服务器、频道、私信与好友",
+      "path": "apps/discord/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "douyin",
+      "display": "抖音",
+      "packages": [
+        "com.ss.android.ugc.aweme"
+      ],
+      "domains": [],
+      "aliases": [
+        "抖音",
+        "抖音商城",
+        "抖音电商",
+        "douyin",
+        "douyinshop"
+      ],
+      "pace": "careful",
+      "description": "短视频、直播和商城 App",
+      "path": "apps/douyin/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "feishu",
+      "display": "飞书",
+      "packages": [
+        "com.ss.android.lark"
+      ],
+      "domains": [],
+      "aliases": [
+        "飞书",
+        "lark"
+      ],
+      "pace": "",
+      "description": "办公协作 App,即时通讯、日历、文档和会议",
+      "path": "apps/feishu/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "github",
+      "display": "GitHub",
+      "packages": [
+        "com.github.android"
+      ],
+      "domains": [],
+      "aliases": [
+        "GitHub",
+        "github"
+      ],
+      "pace": "",
+      "description": "代码托管与开源协作:仓库、议题、拉取请求与通知",
+      "path": "apps/github/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "gmail",
+      "display": "Gmail",
+      "packages": [
+        "com.google.android.gm"
+      ],
+      "domains": [],
+      "aliases": [
+        "Gmail",
+        "谷歌邮箱",
+        "Google 邮箱",
+        "gmail"
+      ],
+      "pace": "",
+      "description": "谷歌的邮件 App,收发邮件、按类别和标签整理,另有会议",
+      "path": "apps/gmail/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "google-calendar",
+      "display": "Google Calendar",
+      "packages": [
+        "com.google.android.calendar"
+      ],
+      "domains": [],
+      "aliases": [
+        "Google Calendar",
+        "Google 日历",
+        "谷歌日历",
+        "日历"
+      ],
+      "pace": "",
+      "description": "日程安排与时间管理:事件创建、多视图切换与提醒",
+      "path": "apps/google-calendar/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "google-maps",
+      "display": "Google Maps",
+      "packages": [
+        "com.google.android.apps.maps"
+      ],
+      "domains": [],
+      "aliases": [
+        "Google Maps",
+        "Google 地图",
+        "谷歌地图",
+        "maps",
+        "Maps"
+      ],
+      "pace": "",
+      "description": "地图导航、路线规划、地点搜索与周边探索",
+      "path": "apps/google-maps/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "instagram",
+      "display": "Instagram",
+      "packages": [
+        "com.instagram.android"
+      ],
+      "domains": [],
+      "aliases": [
+        "Instagram",
+        "instagram",
+        "IG",
+        "ins",
+        "照片墙"
+      ],
+      "pace": "careful",
+      "description": "图片与 Reels 短视频社交:信息流、快拍、探索与私信",
+      "path": "apps/instagram/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "jd",
+      "display": "京东",
+      "packages": [
+        "com.jingdong.app.mall"
+      ],
+      "domains": [],
+      "aliases": [
+        "京东",
+        "JD",
+        "京东商城"
+      ],
+      "pace": "",
+      "description": "商品搜索、自营与第三方店铺、订单和物流的购物 App",
+      "path": "apps/jd/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "jike",
+      "display": "即刻",
+      "packages": [
+        "com.ruguoapp.jike"
+      ],
+      "domains": [],
+      "aliases": [
+        "即刻",
+        "Jike",
+        "jike"
+      ],
+      "pace": "",
+      "description": "兴趣社区 App",
+      "path": "apps/jike/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "kuaishou",
+      "display": "快手",
+      "packages": [
+        "com.smile.gifmaker"
+      ],
+      "domains": [],
+      "aliases": [
+        "快手",
+        "Kuaishou",
+        "kuaishou",
+        "kwai"
+      ],
+      "pace": "careful",
+      "description": "短视频、直播、私信和快手小店",
+      "path": "apps/kuaishou/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "linkedin",
+      "display": "领英",
+      "packages": [
+        "com.linkedin.android"
+      ],
+      "domains": [],
+      "aliases": [
+        "领英",
+        "LinkedIn",
+        "linkedin",
+        "Linkedin"
+      ],
+      "pace": "",
+      "description": "职业社交与求职 App",
+      "path": "apps/linkedin/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "meituan",
+      "display": "美团",
+      "packages": [
+        "com.sankuai.meituan"
+      ],
+      "domains": [],
+      "aliases": [
+        "美团",
+        "Meituan"
+      ],
+      "pace": "",
+      "description": "外卖、到店团购、酒店旅行与本地生活服务",
+      "path": "apps/meituan/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "meituan-waimai",
+      "display": "美团外卖",
+      "packages": [
+        "com.sankuai.meituan.takeoutnew"
+      ],
+      "domains": [],
+      "aliases": [
+        "美团外卖",
+        "Meituan Waimai",
+        "美团外卖App"
+      ],
+      "pace": "",
+      "description": "外卖搜索、附近商家、优惠、订单与自取服务",
+      "path": "apps/meituan-waimai/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "netflix",
+      "display": "Netflix",
+      "packages": [
+        "com.netflix.mediaclient"
+      ],
+      "domains": [],
+      "aliases": [
+        "Netflix",
+        "netflix",
+        "网飞",
+        "奈飞"
+      ],
+      "pace": "",
+      "description": "影视剧流媒体:影片搜索、剧集选集与我的片单",
+      "path": "apps/netflix/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "pinduoduo",
+      "display": "拼多多",
+      "packages": [
+        "com.xunmeng.pinduoduo"
+      ],
+      "domains": [],
+      "aliases": [
+        "拼多多",
+        "PDD",
+        "Pinduoduo"
+      ],
+      "pace": "",
+      "description": "商品搜索、拼单、订单与物流的购物 App",
+      "path": "apps/pinduoduo/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "qq",
+      "display": "QQ",
+      "packages": [
+        "com.tencent.mobileqq"
+      ],
+      "domains": [],
+      "aliases": [
+        "QQ",
+        "手机QQ",
+        "腾讯QQ"
+      ],
+      "pace": "",
+      "description": "即时消息、群聊、语音视频通话与文件传输",
+      "path": "apps/qq/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "qqmail",
+      "display": "QQ邮箱",
+      "packages": [
+        "com.tencent.androidqqmail"
+      ],
+      "domains": [],
+      "aliases": [
+        "QQ邮箱",
+        "QQ Mail",
+        "QQMail",
+        "qq邮箱",
+        "qqmail"
+      ],
+      "pace": "",
+      "description": "收发邮件,可同时登录几个邮箱账号,另有记事本、日历、文件云盘",
+      "path": "apps/qqmail/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "qqmusic",
+      "display": "QQ音乐",
+      "packages": [
+        "com.tencent.qqmusic"
+      ],
+      "domains": [],
+      "aliases": [
+        "QQ音乐",
+        "QQ Music",
+        "qq音乐"
+      ],
+      "pace": "",
+      "description": "音乐搜索、歌单、排行榜、视频与听歌识曲",
+      "path": "apps/qqmusic/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "reddit",
+      "display": "Reddit",
+      "packages": [
+        "com.reddit.frontpage"
+      ],
+      "domains": [],
+      "aliases": [
+        "Reddit",
+        "reddit",
+        "红迪"
+      ],
+      "pace": "",
+      "description": "社区论坛:板块、发帖、投票、评论回复与私信",
+      "path": "apps/reddit/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "slack",
+      "display": "Slack",
+      "packages": [
+        "com.Slack"
+      ],
+      "domains": [],
+      "aliases": [
+        "Slack",
+        "slack"
+      ],
+      "pace": "",
+      "description": "工作区沟通与协作:工作区、频道、私信与线程回复",
+      "path": "apps/slack/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "spotify",
+      "display": "Spotify",
+      "packages": [
+        "com.spotify.music"
+      ],
+      "domains": [],
+      "aliases": [
+        "Spotify",
+        "spotify",
+        "声田"
+      ],
+      "pace": "",
+      "description": "音乐与播客流媒体:歌曲播放、歌单、搜索与资料库",
+      "path": "apps/spotify/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "taobao",
+      "display": "淘宝",
+      "packages": [
+        "com.taobao.taobao"
+      ],
+      "domains": [],
+      "aliases": [
+        "淘宝",
+        "Taobao",
+        "手机淘宝"
+      ],
+      "pace": "",
+      "description": "商品搜索、店铺、购物车、订单与物流的购物 App",
+      "path": "apps/taobao/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "telegram",
+      "display": "Telegram",
+      "packages": [
+        "org.telegram.messenger"
+      ],
+      "domains": [],
+      "aliases": [
+        "Telegram",
+        "电报",
+        "TG"
+      ],
+      "pace": "",
+      "description": "聊天、群和频道",
+      "path": "apps/telegram/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "tiktok",
+      "display": "TikTok",
+      "packages": [
+        "com.zhiliaoapp.musically"
+      ],
+      "domains": [],
+      "aliases": [
+        "TikTok",
+        "tiktok",
+        "抖音海外版"
+      ],
+      "pace": "careful",
+      "description": "短视频与直播社交:推荐信息流、创作、搜索与私信",
+      "path": "apps/tiktok/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "toutiao",
+      "display": "今日头条",
+      "packages": [
+        "com.ss.android.article.news"
+      ],
+      "domains": [],
+      "aliases": [
+        "今日头条",
+        "头条",
+        "Toutiao",
+        "toutiao"
+      ],
+      "pace": "",
+      "description": "新闻资讯信息流、短视频和商城",
+      "path": "apps/toutiao/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "uber",
+      "display": "Uber",
+      "packages": [
+        "com.ubercab"
+      ],
+      "domains": [],
+      "aliases": [
+        "Uber",
+        "优步",
+        "uber"
+      ],
+      "pace": "",
+      "description": "车型、价格与行程",
+      "path": "apps/uber/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "uber-eats",
+      "display": "Uber Eats",
+      "packages": [
+        "com.ubercab.eats"
+      ],
+      "domains": [],
+      "aliases": [
+        "Uber Eats",
+        "UberEats",
+        "uber eats",
+        "ubereats"
+      ],
+      "pace": "",
+      "description": "外卖:餐厅、菜单与订单",
+      "path": "apps/uber-eats/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "wechat",
+      "display": "微信",
+      "packages": [
+        "com.tencent.mm"
+      ],
+      "domains": [],
+      "aliases": [
+        "WeChat",
+        "weixin",
+        "微信",
+        "wechat"
+      ],
+      "pace": "careful",
+      "description": "聊天、公众号与社交",
+      "path": "apps/wechat/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "weibo",
+      "display": "微博",
+      "packages": [
+        "com.sina.weibo"
+      ],
+      "domains": [],
+      "aliases": [
+        "微博",
+        "Weibo",
+        "weibo"
+      ],
+      "pace": "careful",
+      "description": "微博:热点与原帖",
+      "path": "apps/weibo/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "whatsapp",
+      "display": "WhatsApp",
+      "packages": [
+        "com.whatsapp"
+      ],
+      "domains": [],
+      "aliases": [
+        "WhatsApp",
+        "Whats App",
+        "whatsapp",
+        "WA"
+      ],
+      "pace": "",
+      "description": "聊天与群",
+      "path": "apps/whatsapp/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "x",
+      "display": "X",
+      "packages": [
+        "com.twitter.android"
+      ],
+      "domains": [],
+      "aliases": [
+        "X",
+        "Twitter",
+        "推特",
+        "twitter",
+        "小蓝鸟"
+      ],
+      "pace": "",
+      "description": "社交平台:帖子、趋势与私信",
+      "path": "apps/x/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "xianyu",
+      "display": "闲鱼",
+      "packages": [
+        "com.taobao.idlefish"
+      ],
+      "domains": [],
+      "aliases": [
+        "闲鱼",
+        "Goofish",
+        "xianyu"
+      ],
+      "pace": "careful",
+      "description": "二手商品、个人出租转租与私信",
+      "path": "apps/xianyu/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "xiaoheihe",
+      "display": "小黑盒",
+      "packages": [
+        "com.max.xiaoheihe"
+      ],
+      "domains": [],
+      "aliases": [
+        "小黑盒",
+        "Heybox",
+        "heybox",
+        "Xiaoheihe",
+        "xiaoheihe",
+        "黑盒"
+      ],
+      "pace": "careful",
+      "description": "游戏社区、游戏库与商城",
+      "path": "apps/xiaoheihe/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "xiaohongshu",
+      "display": "小红书",
+      "packages": [
+        "com.xingin.xhs"
+      ],
+      "domains": [],
+      "aliases": [
+        "Xiaohongshu",
+        "REDnote",
+        "Red Note",
+        "小红书",
+        "XHS",
+        "xiaohongshu",
+        "xhs"
+      ],
+      "pace": "careful",
+      "description": "笔记、搜索与社区",
+      "path": "apps/xiaohongshu/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "youtube",
+      "display": "YouTube",
+      "packages": [
+        "com.google.android.youtube"
+      ],
+      "domains": [],
+      "aliases": [
+        "YouTube",
+        "youtube",
+        "油管",
+        "YT"
+      ],
+      "pace": "",
+      "description": "长视频、Shorts 短视频、频道订阅与播放列表",
+      "path": "apps/youtube/APP.md"
+    },
+    {
+      "kind": "app",
+      "name": "zhihu",
+      "display": "知乎",
+      "packages": [
+        "com.zhihu.android"
+      ],
+      "domains": [],
+      "aliases": [
+        "知乎",
+        "Zhihu",
+        "zhihu"
+      ],
+      "pace": "",
+      "description": "问答与专栏",
+      "path": "apps/zhihu/APP.md"
+    },
+    {
+      "kind": "site",
+      "name": "12306.cn",
+      "display": "铁路12306",
+      "packages": [],
+      "domains": [
+        "12306.cn",
+        "kyfw.12306.cn"
+      ],
+      "aliases": [
+        "12306",
+        "中国铁路12306",
+        "铁路客户服务中心"
+      ],
+      "pace": "",
+      "description": "中国铁路官方车票查询、购票、候补与出行服务网站",
+      "path": "sites/12306.cn/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "1688.com",
+      "display": "1688",
+      "packages": [],
+      "domains": [
+        "1688.com",
+        "detail.1688.com",
+        "m.1688.com"
+      ],
+      "aliases": [
+        "1688",
+        "阿里巴巴",
+        "阿里巴巴1688",
+        "阿里1688"
+      ],
+      "pace": "",
+      "description": "采购批发平台,提供找货源、找工厂、商品搜索与供应商信息",
+      "path": "sites/1688.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "amazon.com",
+      "display": "Amazon",
+      "packages": [],
+      "domains": [
+        "amazon.com",
+        "amazon.sg",
+        "amazon.co.uk",
+        "amazon.de",
+        "amazon.co.jp"
+      ],
+      "aliases": [
+        "Amazon",
+        "亚马逊"
+      ],
+      "pace": "",
+      "description": "跨境电商平台,搜商品,看价格、变体、库存,可加入购物车。",
+      "path": "sites/amazon.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "baidu.com",
+      "display": "百度搜索",
+      "packages": [],
+      "domains": [
+        "baidu.com"
+      ],
+      "aliases": [
+        "百度",
+        "百度搜索",
+        "Baidu"
+      ],
+      "pace": "",
+      "description": "网页与资讯搜索,提供关键词结果和整合回答",
+      "path": "sites/baidu.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "bilibili.com",
+      "display": "哔哩哔哩",
+      "packages": [],
+      "domains": [
+        "bilibili.com"
+      ],
+      "aliases": [
+        "B站",
+        "哔哩哔哩",
+        "bilibili",
+        "b站"
+      ],
+      "pace": "",
+      "description": "视频网站,搜实测、拆机、评测视频并看评论区反馈。",
+      "path": "sites/bilibili.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "calendar.google.com",
+      "display": "Google Calendar",
+      "packages": [],
+      "domains": [
+        "calendar.google.com"
+      ],
+      "aliases": [
+        "Google Calendar",
+        "谷歌日历"
+      ],
+      "pace": "",
+      "description": "Google 的在线日历,读取和维护日历事件。",
+      "path": "sites/calendar.google.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "ctrip.com",
+      "display": "携程旅行",
+      "packages": [],
+      "domains": [
+        "ctrip.com",
+        "m.ctrip.com",
+        "hotels.ctrip.com",
+        "flights.ctrip.com",
+        "trains.ctrip.com",
+        "vacations.ctrip.com"
+      ],
+      "aliases": [
+        "携程",
+        "携程旅行",
+        "Ctrip",
+        "携程网"
+      ],
+      "pace": "",
+      "description": "酒店、机票、火车票、旅游与门票等旅行查询和预订",
+      "path": "sites/ctrip.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "dianping.com",
+      "display": "大众点评",
+      "packages": [],
+      "domains": [
+        "dianping.com",
+        "m.dianping.com"
+      ],
+      "aliases": [
+        "大众点评",
+        "点评",
+        "Dianping"
+      ],
+      "pace": "",
+      "description": "本地商户搜索、评价、推荐菜、团购与城市生活信息",
+      "path": "sites/dianping.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "douban.com",
+      "display": "豆瓣",
+      "packages": [],
+      "domains": [
+        "douban.com"
+      ],
+      "aliases": [
+        "豆瓣",
+        "Douban"
+      ],
+      "pace": "",
+      "description": "书影音条目的评分分布与短评，以及小组讨论帖",
+      "path": "sites/douban.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "douyin.com",
+      "display": "抖音",
+      "packages": [],
+      "domains": [
+        "douyin.com",
+        "jinritemai.com"
+      ],
+      "aliases": [
+        "抖音",
+        "抖音商城",
+        "抖音电商",
+        "douyin",
+        "douyinshop"
+      ],
+      "pace": "",
+      "description": "抖音网页直播间的商品、价格接口与福袋；手机端商城入口",
+      "path": "sites/douyin.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "github.com",
+      "display": "GitHub",
+      "packages": [],
+      "domains": [
+        "github.com"
+      ],
+      "aliases": [
+        "GitHub",
+        "github"
+      ],
+      "pace": "",
+      "description": "代码托管与协作网站，可浏览仓库、代码、问题和拉取请求",
+      "path": "sites/github.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "instagram.com",
+      "display": "Instagram",
+      "packages": [],
+      "domains": [
+        "instagram.com"
+      ],
+      "aliases": [
+        "Instagram",
+        "IG",
+        "照片墙"
+      ],
+      "pace": "",
+      "description": "公开主页、帖子、Reels、搜索与话题标签的查看",
+      "path": "sites/instagram.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "jd.com",
+      "display": "京东",
+      "packages": [],
+      "domains": [
+        "jd.com",
+        "search.jd.com",
+        "item.jd.com",
+        "cart.jd.com",
+        "help.jd.com"
+      ],
+      "aliases": [
+        "京东",
+        "JD",
+        "京东商城"
+      ],
+      "pace": "",
+      "description": "京东网上商城,提供商品搜索、详情、购物车与订单服务",
+      "path": "sites/jd.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "mail.google.com",
+      "display": "Gmail",
+      "packages": [],
+      "domains": [
+        "mail.google.com"
+      ],
+      "aliases": [
+        "Gmail",
+        "Google Mail",
+        "谷歌邮箱"
+      ],
+      "pace": "",
+      "description": "Gmail 网页版的邮件搜索、阅读、写信和标签",
+      "path": "sites/mail.google.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "maps.google.com",
+      "display": "Google Maps",
+      "packages": [],
+      "domains": [
+        "maps.google.com"
+      ],
+      "aliases": [
+        "Google Maps",
+        "谷歌地图"
+      ],
+      "pace": "",
+      "description": "查地点详情,以及驾车、公交、步行等路线",
+      "path": "sites/maps.google.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "meituan.com",
+      "display": "美团",
+      "packages": [],
+      "domains": [
+        "meituan.com",
+        "i.meituan.com",
+        "waimai.meituan.com",
+        "i.waimai.meituan.com"
+      ],
+      "aliases": [
+        "美团",
+        "Meituan",
+        "美团网"
+      ],
+      "pace": "",
+      "description": "美团本地生活服务,涵盖美食、外卖、酒店、旅游与电影",
+      "path": "sites/meituan.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "taobao.com",
+      "display": "淘宝网",
+      "packages": [],
+      "domains": [
+        "taobao.com",
+        "s.taobao.com",
+        "item.taobao.com",
+        "world.taobao.com"
+      ],
+      "aliases": [
+        "淘宝",
+        "Taobao",
+        "淘宝网"
+      ],
+      "pace": "",
+      "description": "淘宝网页版,提供商品搜索、店铺、详情与购物车",
+      "path": "sites/taobao.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "telegram.org",
+      "display": "Telegram",
+      "packages": [],
+      "domains": [
+        "telegram.org",
+        "web.telegram.org"
+      ],
+      "aliases": [
+        "Telegram",
+        "电报",
+        "TG"
+      ],
+      "pace": "",
+      "description": "读取会话和历史消息,发送消息",
+      "path": "sites/telegram.org/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "tieba.baidu.com",
+      "display": "百度贴吧",
+      "packages": [],
+      "domains": [
+        "tieba.baidu.com"
+      ],
+      "aliases": [
+        "贴吧",
+        "百度贴吧"
+      ],
+      "pace": "",
+      "description": "查老型号和小众话题的使用经验、通病讨论帖",
+      "path": "sites/tieba.baidu.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "top.baidu.com",
+      "display": "百度热搜",
+      "packages": [],
+      "domains": [
+        "top.baidu.com"
+      ],
+      "aliases": [
+        "百度热搜",
+        "百度风云榜",
+        "百度搜索风云榜"
+      ],
+      "pace": "",
+      "description": "百度热点、民生、财经、文娱及影视小说排行榜",
+      "path": "sites/top.baidu.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "weibo.com",
+      "display": "微博",
+      "packages": [],
+      "domains": [
+        "weibo.com"
+      ],
+      "aliases": [
+        "微博",
+        "Weibo",
+        "weibo"
+      ],
+      "pace": "",
+      "description": "社交媒体,可按关键词和日期搜近期事件、用户发帖及传播数据",
+      "path": "sites/weibo.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "weixin.sogou.com",
+      "display": "搜狗微信",
+      "packages": [],
+      "domains": [
+        "weixin.sogou.com"
+      ],
+      "aliases": [
+        "搜狗微信",
+        "Sogou Weixin"
+      ],
+      "pace": "",
+      "description": "搜公众号文章和公众号账号,结果带摘要卡片与跳转链接",
+      "path": "sites/weixin.sogou.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "whatsapp.com",
+      "display": "WhatsApp",
+      "packages": [],
+      "domains": [
+        "whatsapp.com",
+        "web.whatsapp.com"
+      ],
+      "aliases": [
+        "WhatsApp",
+        "Whats App",
+        "whatsapp",
+        "WA"
+      ],
+      "pace": "",
+      "description": "即时通讯,网页版可读会话和历史、发消息,需手机扫码关联",
+      "path": "sites/whatsapp.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "xiaohongshu.com",
+      "display": "小红书",
+      "packages": [],
+      "domains": [
+        "xiaohongshu.com",
+        "xhslink.com"
+      ],
+      "aliases": [
+        "小红书",
+        "Xiaohongshu",
+        "XHS",
+        "xiaohongshu",
+        "xhs"
+      ],
+      "pace": "",
+      "description": "图文和视频笔记社区,可搜笔记并读取正文、互动数和评论",
+      "path": "sites/xiaohongshu.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "xiaoyuzhoufm.com",
+      "display": "小宇宙",
+      "packages": [],
+      "domains": [
+        "xiaoyuzhoufm.com"
+      ],
+      "aliases": [
+        "小宇宙",
+        "Xiaoyuzhou"
+      ],
+      "pace": "",
+      "description": "中文播客平台,单集页可取音频地址、标题和时长",
+      "path": "sites/xiaoyuzhoufm.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "y.qq.com",
+      "display": "QQ音乐",
+      "packages": [],
+      "domains": [
+        "y.qq.com"
+      ],
+      "aliases": [
+        "QQ音乐",
+        "QQ Music",
+        "qq音乐"
+      ],
+      "pace": "",
+      "description": "QQ音乐网页版,提供歌曲、歌手、歌单、MV与排行榜",
+      "path": "sites/y.qq.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "youtube.com",
+      "display": "YouTube",
+      "packages": [],
+      "domains": [
+        "youtube.com",
+        "youtu.be"
+      ],
+      "aliases": [
+        "YouTube",
+        "油管"
+      ],
+      "pace": "",
+      "description": "视频平台,可搜视频和频道,看说明、评论与字幕文字",
+      "path": "sites/youtube.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "zhihu.com",
+      "display": "知乎",
+      "packages": [],
+      "domains": [
+        "zhihu.com"
+      ],
+      "aliases": [
+        "知乎",
+        "Zhihu",
+        "zhihu"
+      ],
+      "pace": "",
+      "description": "中文问答社区,看问题的回答、专栏文章,含专业解释和经验争论",
+      "path": "sites/zhihu.com/SITE.md"
+    },
+    {
+      "kind": "site",
+      "name": "zhipin.com",
+      "display": "BOSS直聘",
+      "packages": [],
+      "domains": [
+        "zhipin.com"
+      ],
+      "aliases": [
+        "BOSS直聘",
+        "Boss直聘",
+        "boss直聘",
+        "BOSS直聘网页版",
+        "直聘",
+        "zhipin"
+      ],
+      "pace": "careful",
+      "description": "招聘求职网站,按城市、关键词和筛选条件搜职位,看职位详情和薪资",
+      "path": "sites/zhipin.com/SITE.md"
+    }
+  ]
+}

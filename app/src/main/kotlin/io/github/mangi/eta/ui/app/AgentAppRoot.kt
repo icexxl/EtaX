@@ -635,6 +635,8 @@ fun AgentAppRoot(
                                         is AgentHomeAction.RecallQueuedMessage -> agentState.recallQueuedMessage(action.id, action.currentDraftText)
                                         is AgentHomeAction.RemoveQueuedMessage -> agentState.removeQueuedMessage(action.id)
                                         AgentHomeAction.StopRun -> agentState.stopCurrentRun()
+                                        is AgentHomeAction.RespondConfirmation ->
+                                            agentState.respondConfirmation(action.requestId, action.approved)
                                         is AgentHomeAction.ImageAttached -> agentState.attachImage(action.uri)
                                         is AgentHomeAction.RemoveImage -> agentState.removePendingImage(action.id)
                                         is AgentHomeAction.FilesAttached -> agentState.attachFiles(action.uris)
@@ -759,6 +761,18 @@ fun AgentAppRoot(
                     }
                     entry<AppRoute.VirtualScreen>(swipeDismiss = activeSwipeDismiss) {
                         VScreenSettingsScreen(onBack = { popRoute() })
+                    }
+                    entry<AppRoute.AppAccessSettings>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.icexxl.etax.enhance.ui.AppAccessSettingsScreen(onBack = { popRoute() })
+                    }
+                    entry<AppRoute.ModelGroups>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.icexxl.etax.enhance.ui.ModelGroupsScreen(onBack = { popRoute() })
+                    }
+                    entry<AppRoute.TokenUsage>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.icexxl.etax.enhance.ui.TokenUsageScreen(onBack = { popRoute() })
+                    }
+                    entry<AppRoute.NetProxySettings>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.icexxl.etax.enhance.ui.NetProxySettingsScreen(onBack = { popRoute() })
                     }
                     entry<AppRoute.Characters>(swipeDismiss = activeSwipeDismiss) {
                         LaunchedEffect(Unit) {

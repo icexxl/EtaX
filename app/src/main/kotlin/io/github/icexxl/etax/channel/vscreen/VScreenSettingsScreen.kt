@@ -1,7 +1,9 @@
 package io.github.icexxl.etax.channel.vscreen
 
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
+import android.view.Surface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +16,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
+import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import io.github.mangi.eta.ui.components.StatusError
 import io.github.mangi.eta.ui.components.StatusSuccess
@@ -49,6 +55,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -150,7 +157,8 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                 BasicComponent(
                     title = if (screen.active) "副屏已连接" else "当前无活动副屏",
                     summary = if (screen.active) {
-                        "Display #${screen.displayId} · ${screen.width} × ${screen.height}"
+                        val orientLabel = if (screen.rotation == Surface.ROTATION_90 || screen.rotation == Surface.ROTATION_270) " · 横屏" else ""
+                        "Display #${screen.displayId} · ${screen.width} × ${screen.height}$orientLabel"
                     } else {
                         "Agent 启动虚拟屏任务时会自动创建，也可在此手动连接测试"
                     },
@@ -161,6 +169,39 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                             color = if (screen.active) StatusSuccess else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     },
+                )
+                val agentPrefs = remember(context.applicationContext) {
+                    Prefs.initLocal(context.applicationContext)
+                    Prefs.localAgentPreferences()
+                }
+                val keepKey = Prefs.Keys.AGENT_VSCREEN_KEEP_APPS_AFTER_TASK
+                val keepDefault = Prefs.Keys.BOOLEAN_DEFAULTS[keepKey] ?: true
+                var keepAppsAfterTask by remember(agentPrefs) {
+                    mutableStateOf(agentPrefs?.getBoolean(keepKey, keepDefault) ?: keepDefault)
+                }
+                DisposableEffect(agentPrefs) {
+                    val prefs = agentPrefs ?: return@DisposableEffect onDispose {}
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { changed, changedKey ->
+                        if (changedKey == keepKey) {
+                            keepAppsAfterTask = changed.getBoolean(keepKey, keepDefault)
+                        }
+                    }
+                    prefs.registerOnSharedPreferenceChangeListener(listener)
+                    onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+                }
+                SwitchPreference(
+                    title = "任务结束后保留应用在最近任务",
+                    summary = "释放免 Root 虚拟屏时将静音以外的应用移至主屏后方保留现场，下次继续复用",
+                    checked = keepAppsAfterTask,
+                    onCheckedChange = { checked ->
+                        val prefs = agentPrefs ?: return@SwitchPreference
+                        if (runCatching { prefs.edit().putBoolean(keepKey, checked).commit() }.getOrDefault(false)) {
+                            keepAppsAfterTask = checked
+                            Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
+                        }
+                    },
+                    startAction = { VScreenIcon(Icons.Rounded.History) },
+                    enabled = agentPrefs != null,
                 )
                 BasicComponent(
                     title = if (busy) "正在操作…" else "连接或恢复副屏",

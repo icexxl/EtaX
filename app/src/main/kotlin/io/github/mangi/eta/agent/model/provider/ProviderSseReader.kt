@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model.provider
 
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
 
@@ -10,6 +11,7 @@ internal fun readProviderSse(
     stream: InputStream,
     runController: AgentRunController,
     dispatchPartialFrameAtEof: Boolean = true,
+    stallTimeoutMs: Long = AgentHttpClient.MODEL_READ_TIMEOUT_MS,
     onEvent: (event: String, data: String) -> Boolean,
 ) {
     var event = ""
@@ -25,19 +27,47 @@ internal fun readProviderSse(
         return onEvent(name, payload)
     }
 
-    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
-        while (true) {
-            runController.throwIfCancelled()
-            val line = reader.readLine()
-            if (line == null) {
-                if (dispatchPartialFrameAtEof) dispatch()
-                break
+    val stallWatch = io.github.icexxl.etax.enhance.net.SseStallWatch(
+        stallTimeoutMs = stallTimeoutMs,
+        onStall = { runCatching { stream.close() } },
+    )
+    stallWatch.use {
+        try {
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+                while (true) {
+                    runController.throwIfCancelled()
+                    val line = reader.readLine()
+                    if (line == null) {
+                        if (stallWatch.didStall && !runController.isCancelled) {
+                            throw AgentModelFailure(
+                                "SSE_STALLED",
+                                true,
+                                "模型流式响应长时间无数据更新，已中断并准备重试。",
+                            )
+                        }
+                        if (dispatchPartialFrameAtEof) dispatch()
+                        break
+                    }
+                    when {
+                        line.isEmpty() -> if (!dispatch()) break
+                        line.startsWith("event:") -> event = line.removePrefix("event:").trim()
+                        line.startsWith("data:") -> {
+                            stallWatch.touch()
+                            dataLines += line.removePrefix("data:").removePrefix(" ")
+                        }
+                    }
+                }
             }
-            when {
-                line.isEmpty() -> if (!dispatch()) break
-                line.startsWith("event:") -> event = line.removePrefix("event:").trim()
-                line.startsWith("data:") -> dataLines += line.removePrefix("data:").removePrefix(" ")
+        } catch (ioe: IOException) {
+            if (stallWatch.didStall && !runController.isCancelled) {
+                throw AgentModelFailure(
+                    "SSE_STALLED",
+                    true,
+                    "模型流式响应长时间无数据更新，已中断并准备重试。",
+                    ioe,
+                )
             }
+            throw ioe
         }
     }
 }

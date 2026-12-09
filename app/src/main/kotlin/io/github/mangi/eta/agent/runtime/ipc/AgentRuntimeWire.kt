@@ -104,6 +104,9 @@ internal object AgentRuntimeWire {
     /** service -> client：返回 steering 是否已被当前活跃 run 接纳及分配的补充序号。 */
     const val MSG_STEER_RESPONSE = 19
 
+    /** client -> service：回传高风险操作人工确认结果。 */
+    const val MSG_CONFIRM_RESPONSE = 20
+
     private const val MODULE_PACKAGE = "io.github.icexxl.etax"
     private const val SERVICE_CLASS = "io.github.mangi.eta.agent.runtime.AgentRuntimeService"
 
@@ -716,6 +719,22 @@ internal object AgentRuntimeWire {
     fun runIdFromBundle(bundle: Bundle): String =
         bundle.getString(KEY_RUN_ID).orEmpty()
 
+    fun confirmResponseBundle(
+        runId: String,
+        requestId: String,
+        approved: Boolean,
+    ): Bundle = Bundle().apply {
+        putString(KEY_RUN_ID, runId)
+        putString("confirm_request_id", requestId)
+        putBoolean(KEY_OK, approved)
+    }
+
+    fun confirmRequestIdFromBundle(bundle: Bundle): String =
+        bundle.getString("confirm_request_id").orEmpty()
+
+    fun confirmApprovedFromBundle(bundle: Bundle): Boolean =
+        bundle.getBoolean(KEY_OK, false)
+
     private fun String.boundedText(maxChars: Int): String =
         if (length <= maxChars) this else take((maxChars - TRUNCATED_SUFFIX.length).coerceAtLeast(0)) + TRUNCATED_SUFFIX
 
@@ -925,6 +944,29 @@ internal object AgentRuntimeWire {
                 putString(KEY_TYPE, "run_failed")
                 putString("reason", event.reason)
             }
+
+            is AgentEvent.ConfirmationRequested -> {
+                putString(KEY_TYPE, "confirmation_requested")
+                putString("request_id", event.requestId)
+                putString("action_summary", event.actionSummary.boundedText(512))
+                putString("reason", event.reason.boundedText(512))
+                putString("package_name", event.packageName)
+                putString("node_text", event.nodeText.boundedText(256))
+            }
+
+            is AgentEvent.ConfirmationResolved -> {
+                putString(KEY_TYPE, "confirmation_resolved")
+                putString("request_id", event.requestId)
+                putBoolean("approved", event.approved)
+            }
+
+            is AgentEvent.ModelFailoverSwitched -> {
+                putString(KEY_TYPE, "model_failover_switched")
+                putInt("round", event.round)
+                putString("from_model", event.fromModel)
+                putString("to_model", event.toModel)
+                putString("reason", event.reason.boundedText(256))
+            }
         }
     }
 
@@ -1082,6 +1124,26 @@ internal object AgentRuntimeWire {
         )
 
         "run_failed" -> AgentEvent.RunFailed(
+            reason = bundle.getString("reason").orEmpty(),
+        )
+
+        "confirmation_requested" -> AgentEvent.ConfirmationRequested(
+            requestId = bundle.getString("request_id").orEmpty(),
+            actionSummary = bundle.getString("action_summary").orEmpty(),
+            reason = bundle.getString("reason").orEmpty(),
+            packageName = bundle.getString("package_name").orEmpty(),
+            nodeText = bundle.getString("node_text").orEmpty(),
+        )
+
+        "confirmation_resolved" -> AgentEvent.ConfirmationResolved(
+            requestId = bundle.getString("request_id").orEmpty(),
+            approved = bundle.getBoolean("approved"),
+        )
+
+        "model_failover_switched" -> AgentEvent.ModelFailoverSwitched(
+            round = bundle.getInt("round"),
+            fromModel = bundle.getString("from_model").orEmpty(),
+            toModel = bundle.getString("to_model").orEmpty(),
             reason = bundle.getString("reason").orEmpty(),
         )
 

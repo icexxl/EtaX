@@ -40,6 +40,9 @@ internal object ProotCommandBuilder {
         }
         args += listOf("/usr/bin/env", "-i", "HOME=/root", "USER=root", "LOGNAME=root", "SHELL=/bin/sh", "TERM=$termType",
             "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "TMPDIR=/tmp", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+        io.github.icexxl.etax.enhance.net.NetProxyManager.envVarEntries().forEach { (key, value) ->
+            args += "$key=$value"
+        }
         if (command != null) args += "NO_COLOR=1"
         args += "/bin/sh"
         if (command != null) args += listOf("-lc", command)

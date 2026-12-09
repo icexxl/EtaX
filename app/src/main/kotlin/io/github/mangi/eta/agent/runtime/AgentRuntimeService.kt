@@ -101,6 +101,15 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             onResume = ::requestResume,
             onStop = ::requestStop,
             onSupplement = ::requestSupplement,
+            onConfirmResponse = { runId, requestId, approved ->
+                val targetId = runId ?: displayedRun?.runId ?: return@AgentRuntimeOverlayHost
+                val resolved = runs.get(targetId)?.session?.controller?.resolveConfirmation(requestId, approved)
+                    ?: displayedRun?.takeIf { it.runId == targetId }?.session?.controller?.resolveConfirmation(requestId, approved)
+                    ?: false
+                if (resolved) {
+                    AgentExecutionService.clearConfirmationAlert(this@AgentRuntimeService)
+                }
+            },
             onDismissResult = ::dismissResult,
             onOpenEtaFromResult = ::openEtaFromResult,
         )
@@ -235,6 +244,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
                 AgentRuntimeWire.MSG_STEER -> {
                     steerRun(msg.data, msg.replyTo)
+                }
+
+                AgentRuntimeWire.MSG_CONFIRM_RESPONSE -> {
+                    respondConfirmation(msg.data)
                 }
 
                 AgentRuntimeWire.MSG_ACK_RESULT -> {
@@ -592,9 +605,52 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             }
             runCatching {
                 run.overlayState = run.overlayState.applyEvent(event)
-                if (displayedRun === run && ownsGui && !run.session.isTerminal) {
-                    overlayHost.overlayState = run.overlayState
-                    syncActiveRunOverlayVisibility(run)
+                when (event) {
+                    is AgentEvent.ConfirmationRequested -> {
+                        if (displayedRun == null || guiState.ownerRunId == run.runId) {
+                            bindDisplayedRun(run)
+                        }
+                        if (displayedRun === run) {
+                            overlayHost.overlayState = run.overlayState
+                            if (!MainActivity.isInForeground || overlayHost.virtualDisplayActive) {
+                                ensureOverlayVisible()
+                                overlayHost.expandForConfirmation()
+                            }
+                        }
+                        if (!MainActivity.isInForeground) {
+                            val archive = run.request.handoff?.let { handoff ->
+                                AgentExternalArchivePayload.from(handoff.payload)?.let {
+                                    handoff.source to it.conversationKey
+                                }
+                            }
+                            AgentExecutionService.showConfirmationAlert(
+                                context = this@AgentRuntimeService,
+                                actionSummary = event.actionSummary,
+                                reason = event.reason,
+                                conversationId = if (archive == null) run.conversationId else "",
+                                archivedSource = archive?.first.orEmpty(),
+                                archivedKey = archive?.second.orEmpty(),
+                            )
+                        }
+                    }
+
+                    is AgentEvent.ConfirmationResolved,
+                    is AgentEvent.RunFinished,
+                    is AgentEvent.RunFailed,
+                    -> {
+                        AgentExecutionService.clearConfirmationAlert(this@AgentRuntimeService)
+                        if (displayedRun === run && ownsGui && !run.session.isTerminal) {
+                            overlayHost.overlayState = run.overlayState
+                            syncActiveRunOverlayVisibility(run)
+                        }
+                    }
+
+                    else -> {
+                        if (displayedRun === run && ownsGui && !run.session.isTerminal) {
+                            overlayHost.overlayState = run.overlayState
+                            syncActiveRunOverlayVisibility(run)
+                        }
+                    }
                 }
                 publishExecutionState()
             }.onFailure { throwable ->
@@ -906,6 +962,19 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             if (displayedRun === run && !guiControl.state.value.userPaused) overlayHost.overlayState = run.overlayState
             updateKeepScreenOn()
             publishExecutionState()
+        }
+    }
+
+    private fun respondConfirmation(data: Bundle?) {
+        val runId = AgentRuntimeWire.runIdFromBundle(data ?: return)
+        val requestId = AgentRuntimeWire.confirmRequestIdFromBundle(data)
+        val approved = AgentRuntimeWire.confirmApprovedFromBundle(data)
+        if (runId.isBlank() || requestId.isBlank()) return
+        val resolved = runs.get(runId)?.session?.controller?.resolveConfirmation(requestId, approved)
+            ?: displayedRun?.takeIf { it.runId == runId }?.session?.controller?.resolveConfirmation(requestId, approved)
+            ?: false
+        if (resolved) {
+            AgentExecutionService.clearConfirmationAlert(this)
         }
     }
 

@@ -2,6 +2,8 @@ package io.github.mangi.eta.agent.tool
 
 import android.content.Context
 import android.view.Display
+import io.github.icexxl.etax.enhance.knowledge.BuiltinKnowledgeStore
+import io.github.icexxl.etax.enhance.knowledge.RunKnowledgeInjector
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.agent.browser.AgentBrowserSession
 import io.github.mangi.eta.agent.context.PersonalSearchTools
@@ -87,6 +89,9 @@ internal class AgentLocalTools(
     private val beforeToolExecution: (String) -> ToolExecutionDecision = {
         ToolExecutionDecision.Allow
     },
+    private val hasPendingSteering: () -> Boolean = { false },
+    private val paymentInterceptor: io.github.icexxl.etax.enhance.safety.PaymentConfirmationInterceptor? = null,
+    private val externalCheckCancellation: (() -> Unit)? = null,
     skillIndexService: SkillIndexService? = null,
     skillLoader: SkillLoader? = null,
     skillResourceReader: SkillResourceReader? = null,
@@ -113,6 +118,9 @@ internal class AgentLocalTools(
     private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
 
     private val browserSessionRef = lazy { browserSession ?: AgentBrowserSession() }
+    private val knowledgeInjector: RunKnowledgeInjector? = runCatching {
+        RunKnowledgeInjector(BuiltinKnowledgeStore.fromAssets(context.applicationContext))
+    }.getOrNull()
     private val deviceController = RootShellDeviceController(logger, screenshotExcludedPackages, rootAvailable)
     private val rootCommandExecutor = BoundedRootCommandExecutor(logger, rootAvailable = rootAvailable)
     private val structuredDeviceTools = AgentStructuredDeviceTools(
@@ -159,6 +167,9 @@ internal class AgentLocalTools(
         setActiveDisplayId = { activeDisplayId = it },
         isClosed = closed::get,
         checkCancellation = ::checkCancellation,
+        hasPendingSteering = hasPendingSteering,
+        knowledgeInjector = knowledgeInjector,
+        paymentInterceptor = paymentInterceptor,
     )
     private val appLaunchTools = AppLaunchTools(
         logger = logger,
@@ -256,7 +267,8 @@ internal class AgentLocalTools(
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()
-                    textResult(appLaunchTools.launchApp(args))
+                    val raw = appLaunchTools.launchApp(args)
+                    textResult(knowledgeInjector?.injectIntoAppToolJson(raw) ?: raw)
                 }
                 "present_to_user" -> {
                     guiTools.clearObservation()
@@ -264,14 +276,35 @@ internal class AgentLocalTools(
                 }
                 "open_uri" -> {
                     guiTools.clearObservation()
-                    textResult(appLaunchTools.openUri(args))
+                    val raw = appLaunchTools.openUri(args)
+                    textResult(knowledgeInjector?.injectIntoAppToolJson(raw) ?: raw)
                 }
-                "browser_use" -> browserUse(args, toolCall.id)
+                "browser_use" -> {
+                    val res = browserUse(args, toolCall.id)
+                    if (args.optString("action") == "navigate") {
+                        val enriched = knowledgeInjector?.injectIntoSiteToolJson(res.content, args.optString("url"))
+                        if (enriched != null && enriched != res.content) res.copy(content = enriched) else res
+                    } else {
+                        res
+                    }
+                }
                 "web_search", "fetch_url" -> {
                     if (!browserToolsEnabled()) textResult(errorResult("BROWSER_TOOLS_DISABLED", "请先启用网页搜索、读取与浏览器工具"))
-                    else textResult(webTools.execute(toolCall.name, args))
+                    else {
+                        val raw = webTools.execute(toolCall.name, args)
+                        val out = if (toolCall.name == "fetch_url") {
+                            knowledgeInjector?.injectIntoSiteToolJson(raw) ?: raw
+                        } else {
+                            raw
+                        }
+                        textResult(out)
+                    }
                 }
-                "observe_screen" -> guiTools.observeScreen(args, guiGeneration)
+                "observe_screen" -> {
+                    val res = guiTools.observeScreen(args, guiGeneration)
+                    val enriched = knowledgeInjector?.injectIntoAppToolJson(res.content)
+                    if (enriched != null && enriched != res.content) res.copy(content = enriched) else res
+                }
                 "release_gui" -> {
                     guiTools.clearObservation()
                     guiControl?.release()
@@ -285,6 +318,12 @@ internal class AgentLocalTools(
                 "swipe" -> guiTools.afterAction(guiTools.swipe(args))
                 "scroll" -> guiTools.afterAction(guiTools.scroll(args))
                 "scroll_element" -> guiTools.afterAction(guiTools.scrollElement(args))
+                "set_wheel" -> {
+                    val res = guiTools.afterAction(guiTools.setWheel(args))
+                    val enriched = knowledgeInjector?.injectIntoAppToolJson(res.content)
+                    if (enriched != null && enriched != res.content) res.copy(content = enriched) else res
+                }
+                "do_steps" -> guiTools.doSteps(args, appLaunchTools::launchApp)
                 "type_text" -> guiTools.afterAction(guiTools.typeText(args))
                 // 旧会话或旧入口仍可能请求这些工具名；保留执行路径，但不再出现在模型目录里。
                 "input_text" -> guiTools.afterAction(guiTools.inputText(args))
@@ -521,6 +560,7 @@ internal class AgentLocalTools(
 
     private fun checkCancellation() {
         if (closed.get() || Thread.currentThread().isInterrupted) throw AgentRunCancelledException()
+        externalCheckCancellation?.invoke()
     }
 
     private fun requireContext(): Context =

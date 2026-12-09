@@ -53,6 +53,7 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
+    private val compactionConfigOverride: (() -> Pair<AgentModelClient.ModelConfig, AgentProviderClient>?)? = null,
 ) {
     data class Result(
         val content: String,
@@ -74,6 +75,8 @@ internal class AgentLoop(
     private var pendingToolResultImages = emptyMap<String, List<AgentModelClient.ModelImage>>()
     private val turnMetrics = TurnMetricsAccumulator()
     private var precedingTools: JSONArray? = null
+    private val loopGuards = io.github.icexxl.etax.enhance.guard.LoopOperationGuards()
+    private var leakedCorrectionCount = 0
     private val context = AgentContextSession(
         config, messages, systemCount, operationId, provider, runController,
         { sensitiveToolCallIds }, onEvent, onContextSnapshot, { transcript.length() },
@@ -82,6 +85,7 @@ internal class AgentLoop(
         mainSessionId = sessionId,
         messageProjector = { source -> roleplayContext?.projectMessages(source) ?: source },
         enableCacheReuse = true,
+        compactionConfigOverride = compactionConfigOverride,
     )
     private var supplementIndex = initialSupplementIndex
 
@@ -295,17 +299,70 @@ internal class AgentLoop(
 
             if (toolCalls.isNotEmpty()) {
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
-                outcomes.forEach { outcome ->
+                val guardOutcome = if (purpose.allowsTools) {
+                    loopGuards.recordBatch(
+                        outcomes.map { outcome ->
+                            io.github.icexxl.etax.enhance.guard.LoopOperationGuards.BatchItem(
+                                toolName = outcome.call.name,
+                                argumentsJson = outcome.call.argumentsJson,
+                                resultContent = outcome.result.content,
+                            )
+                        },
+                    )
+                } else {
+                    io.github.icexxl.etax.enhance.guard.LoopOperationGuards.GuardOutcome.Continue
+                }
+                val finalOutcomes = if (
+                    guardOutcome is io.github.icexxl.etax.enhance.guard.LoopOperationGuards.GuardOutcome.Nudge &&
+                    outcomes.isNotEmpty()
+                ) {
+                    outcomes.toMutableList().apply {
+                        val last = last()
+                        val updatedJson = runCatching { JSONObject(last.result.content) }.getOrNull()
+                            ?.put("loop_guard_notice", guardOutcome.message)
+                            ?.toString()
+                            ?: last.result.content
+                        this[lastIndex] = last.copy(result = last.result.copy(content = updatedJson))
+                    }
+                } else {
+                    outcomes
+                }
+                finalOutcomes.forEach { outcome ->
                     appendMessage(AgentConversationCodec.toolResultMessage(outcome.call, outcome.result))
                 }
                 publishTranscript()
-                appendToolImages(round, outcomes)
+                appendToolImages(round, finalOutcomes)
                 publishTranscript()
+                if (guardOutcome is io.github.icexxl.etax.enhance.guard.LoopOperationGuards.GuardOutcome.Stop) {
+                    throw AgentModelFailure(guardOutcome.code, false, guardOutcome.reason)
+                }
                 round += 1
                 continue
             }
 
             publishTranscript()
+
+            if (
+                purpose.allowsTools &&
+                leakedCorrectionCount < io.github.icexxl.etax.enhance.guard.LeakedToolCallDetector.MAX_CORRECTIONS &&
+                io.github.icexxl.etax.enhance.guard.LeakedToolCallDetector.detect(
+                    assistantMessage.optString("content"),
+                    availableToolNames,
+                )
+            ) {
+                leakedCorrectionCount += 1
+                appendMessage(
+                    AgentConversationCodec.userTextMessage(
+                        io.github.icexxl.etax.enhance.guard.LeakedToolCallDetector.correctivePrompt(availableToolNames),
+                    )
+                        .put("_eta_message_id", "leaked-tool-$operationId-$round")
+                        .put("_eta_leaked_tool_correction", true),
+                )
+                context.userAppended()
+                publishTranscript()
+                round += 1
+                continue
+            }
 
             // assistant 已自然结束时再检查 steering。这样补充消息不会丢掉刚完成的回答。
             if (purpose.allowsTools && appendPendingSteeringOrSeal()) {
@@ -401,6 +458,8 @@ internal class AgentLoop(
 
     private fun appendPendingSteeringMessage(): Boolean {
         val supplement = runController.pollSteeringMessage() ?: return false
+        loopGuards.resetForSteering()
+        leakedCorrectionCount = 0
         appendMessageBeforePendingObservation(steeringMessage(supplement))
         context.userAppended()
         turnMetrics.reset()
@@ -409,6 +468,8 @@ internal class AgentLoop(
 
     private fun appendPendingSteeringOrSeal(): Boolean {
         val supplement = runController.pollSteeringOrSeal() ?: return false
+        loopGuards.resetForSteering()
+        leakedCorrectionCount = 0
         appendMessageBeforePendingObservation(steeringMessage(supplement))
         context.userAppended()
         turnMetrics.reset()

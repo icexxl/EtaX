@@ -41,6 +41,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import io.github.icexxl.etax.enhance.splash.SplashSkipController
+import io.github.icexxl.etax.enhance.wheel.WheelDriver
+import io.github.icexxl.etax.enhance.wheel.WheelOutcome
+import io.github.icexxl.etax.enhance.ocr.OcrTextLine
 import org.json.JSONObject
 
 class AgentAccessibilityService : AccessibilityService() {
@@ -49,6 +53,7 @@ class AgentAccessibilityService : AccessibilityService() {
     private val screenshotCapturer = AccessibilityScreenshotCapturer(this, SCREENSHOT_EXECUTOR)
     private val windowChangeLock = ReentrantLock()
     private val windowChanged = windowChangeLock.newCondition()
+    private val uiChangeSeq = AtomicLong(0L)
     private val scrollEventLock = ReentrantLock()
     private val scrollEventArrived = scrollEventLock.newCondition()
     private val scrollActionLock = ReentrantLock()
@@ -111,16 +116,30 @@ class AgentAccessibilityService : AccessibilityService() {
                 } else {
                     bumpWindowContentGeneration(event.windowId)
                 }
+                uiChangeSeq.incrementAndGet()
                 signalWindowChanged()
+                if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    SplashSkipController.onWindowStateChanged(
+                        context = this,
+                        service = this,
+                        packageName = event.packageName?.toString(),
+                        displayId = event.displayId,
+                    )
+                }
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 bumpWindowContentGeneration(event.windowId)
+                uiChangeSeq.incrementAndGet()
+                signalWindowChanged()
                 observeScrollEvent(event)
             }
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
-            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ->
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
                 bumpWindowContentGeneration(event.windowId)
+                uiChangeSeq.incrementAndGet()
+                signalWindowChanged()
+            }
         }
     }
 
@@ -202,12 +221,14 @@ class AgentAccessibilityService : AccessibilityService() {
         queryExecutor.ensureActive()
         val root = window.root
         queryExecutor.ensureActive()
+        val windowBounds = Rect().also(window::getBoundsInScreen)
         val observedWindow = ObservedWindow(
             packageName = root?.packageName?.toString()?.takeIf(String::isNotBlank),
             windowId = window.id,
             displayId = displayId,
             focused = window.isFocused,
             active = window.isActive,
+            boundsInScreen = windowBounds,
         )
         if (root == null) return NodeSnapshotObservation(NodeSnapshotStatus.ROOT_UNAVAILABLE, window = observedWindow)
         if (!includeNodes) return NodeSnapshotObservation(NodeSnapshotStatus.AVAILABLE, window = observedWindow)
@@ -356,6 +377,26 @@ class AgentAccessibilityService : AccessibilityService() {
             }
         } while (SystemClock.elapsedRealtime() < deadline)
         return false
+    }
+
+    fun currentUiChangeSeq(): Long = uiChangeSeq.get()
+
+    fun awaitUiChange(
+        afterSeq: Long,
+        timeoutMillis: Long,
+        interrupted: () -> Boolean = { false },
+    ): Boolean {
+        if (uiChangeSeq.get() > afterSeq) return true
+        val clamped = timeoutMillis.coerceIn(0L, 60_000L)
+        if (clamped == 0L) return uiChangeSeq.get() > afterSeq
+        val deadline = SystemClock.elapsedRealtime() + clamped
+        while (true) {
+            if (uiChangeSeq.get() > afterSeq) return true
+            if (interrupted()) return false
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0L) return uiChangeSeq.get() > afterSeq
+            awaitWindowChanged(remaining.coerceAtMost(100L))
+        }
     }
 
     private fun signalWindowChanged() {
@@ -1282,6 +1323,73 @@ class AgentAccessibilityService : AccessibilityService() {
             MainThreadCallResult.OUTCOME_UNKNOWN -> ActionDispatch.OUTCOME_UNKNOWN
         }
 
+    fun gesturePath(
+        path: Path,
+        durationMs: Long,
+        displayId: Int = android.view.Display.DEFAULT_DISPLAY,
+    ): NodeActionResult =
+        dispatchGestureResult(
+            path = path,
+            durationMs = durationMs.coerceIn(10L, 10_000L),
+            successMethod = "gesture_path",
+            displayId = displayId,
+            connectionToken = serviceToken,
+        )
+
+    internal fun setWheelValue(
+        snapshot: NodeSnapshot,
+        index: Int,
+        targetValue: String,
+        drag: (points: List<Pair<Int, Int>>, slow: Boolean) -> Boolean,
+        readOcr: () -> List<OcrTextLine>?,
+        checkInterrupted: () -> Unit,
+    ): Result<WheelOutcome> {
+        var wheelResult: WheelOutcome? = null
+        val actionResult = withValidatedIndexedNode(snapshot, index) { indexed ->
+            val (w, h) = displaySize(snapshot.displayId) ?: (1080 to 2400)
+            val driver = WheelDriver(
+                width = w,
+                height = h,
+                quiet = { quietMs, capMs ->
+                    val deadline = SystemClock.elapsedRealtime() + capMs
+                    var beforeSeq = uiChangeSeq.get()
+                    while (SystemClock.elapsedRealtime() < deadline) {
+                        checkInterrupted()
+                        val remain = deadline - SystemClock.elapsedRealtime()
+                        if (remain <= 0L) break
+                        val step = remain.coerceAtMost(quietMs)
+                        val changed = awaitUiChange(beforeSeq, step) { checkInterrupted(); false }
+                        if (!changed) break
+                        beforeSeq = uiChangeSeq.get()
+                    }
+                },
+                drag = drag,
+                readOcr = readOcr,
+                checkInterrupted = checkInterrupted,
+            )
+            val outcome = driver.set(indexed.node, targetValue)
+            wheelResult = outcome
+            if (outcome.ok) {
+                NodeActionResult.success(method = "set_wheel:${outcome.method}")
+            } else {
+                NodeActionResult.failure(
+                    code = "WHEEL_NOT_REACHED",
+                    message = "未能将滚轮调整到「$targetValue」（原因：${outcome.reason ?: "unknown"}）",
+                )
+            }
+        }
+        val finalOutcome = wheelResult ?: WheelOutcome(
+            ok = false,
+            current = null,
+            previous = null,
+            method = "none",
+            reason = actionResult.code,
+        )
+        return if (actionResult.ok) Result.success(finalOutcome) else Result.failure(
+            IllegalStateException("${actionResult.code}|${actionResult.message}"),
+        )
+    }
+
     private fun dispatchGestureResult(
         path: Path,
         durationMs: Long,
@@ -1608,6 +1716,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val displayId: Int,
         val focused: Boolean,
         val active: Boolean,
+        val boundsInScreen: Rect = Rect(),
     )
 
     data class NodeSnapshotObservation(
@@ -1665,6 +1774,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val selected: Boolean = false,
         /** 输入框提示语，只在内容为空时有意义，用于识别"这是哪个输入框"。 */
         val hint: String = "",
+        val wheel: Boolean = false,
     )
 
     internal data class IndexedNode(
@@ -1688,6 +1798,7 @@ class AgentAccessibilityService : AccessibilityService() {
         val checked: Boolean?,
         val selected: Boolean,
         val hint: String,
+        val wheel: Boolean = false,
         val clickTarget: NodeActionTarget?,
         val longClickTarget: NodeActionTarget?,
         val scrollTarget: NodeActionTarget?,
@@ -1747,6 +1858,7 @@ class AgentAccessibilityService : AccessibilityService() {
                 checked = checked,
                 selected = selected,
                 hint = hint,
+                wheel = wheel,
             )
     }
 

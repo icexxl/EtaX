@@ -30,7 +30,7 @@ import io.github.mangi.eta.agent.voice.audio.SpeechFailure
  */
 internal class SpeechTranscriptRefiner(
     private val loadConfig: suspend () -> AgentModelClient.ModelConfig? = RuntimeConfigRepository::currentRuntimeConfig,
-    private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getClient,
+    private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient = ProviderClientFactory::getMeteredClient,
 ) {
     suspend fun refine(transcript: String): String {
         val input = transcript.trim()

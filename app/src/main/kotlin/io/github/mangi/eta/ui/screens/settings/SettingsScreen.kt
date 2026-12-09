@@ -26,9 +26,11 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.ImportContacts
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.icexxl.etax.enhance.pace.OperationPace
 import io.github.mangi.eta.BuildConfig
 import io.github.mangi.eta.EtaApp
 import io.github.mangi.eta.R
@@ -475,12 +478,39 @@ private fun SettingsPageContent(
                     startAction = { SettingsIcon(Icons.Rounded.Cloud) },
                     onClick = { onNavigate(AppRoute.ModelProviders) },
                 )
+                ArrowPreference(
+                    title = stringResource(R.string.route_model_groups),
+                    summary = stringResource(R.string.settings_model_groups_summary),
+                    startAction = { SettingsIcon(Icons.Rounded.Layers) },
+                    onClick = { onNavigate(AppRoute.ModelGroups) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.route_token_usage),
+                    summary = stringResource(R.string.settings_token_usage_summary),
+                    startAction = { SettingsIcon(Icons.Rounded.Insights) },
+                    onClick = { onNavigate(AppRoute.TokenUsage) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.route_net_proxy),
+                    summary = stringResource(R.string.settings_net_proxy_summary),
+                    startAction = { SettingsIcon(Icons.Rounded.Language) },
+                    onClick = { onNavigate(AppRoute.NetProxySettings) },
+                )
                 SwitchPref(
                     context = context,
                     prefs = agentPrefs,
                     title = stringResource(R.string.ui_deep_thinking_enabled_by_default_c032d6),
                     key = Prefs.Keys.AGENT_THINKING_ENABLED,
                     icon = Icons.Rounded.Psychology,
+                    history = enhancementHistory,
+                )
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = stringResource(R.string.settings_progressive_tools_title),
+                    summary = stringResource(R.string.settings_progressive_tools_summary),
+                    key = Prefs.Keys.AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED,
+                    icon = Icons.Rounded.Tune,
                     history = enhancementHistory,
                 )
                 if (effortOptions.size > 1) {
@@ -611,6 +641,32 @@ private fun SettingsPageContent(
                     title = stringResource(R.string.settings_virtual_display_title),
                     key = Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
                     icon = Icons.Rounded.PictureInPictureAlt,
+                    history = enhancementHistory,
+                )
+                val paceOptions = listOf(
+                    stringResource(R.string.settings_operation_pace_fast),
+                    stringResource(R.string.settings_operation_pace_standard),
+                    stringResource(R.string.settings_operation_pace_human),
+                )
+                var currentPace by remember { mutableStateOf(OperationPace.current(context)) }
+                GlassDropdownPreference(
+                    title = stringResource(R.string.settings_operation_pace_title),
+                    items = paceOptions,
+                    selectedIndex = OperationPace.entries.indexOf(currentPace).coerceAtLeast(0),
+                    backdrop = currentGlassOverlayBackdrop(),
+                    onSelectedIndexChange = { index ->
+                        val next = OperationPace.entries.getOrNull(index) ?: OperationPace.FAST
+                        currentPace = next
+                        OperationPace.setCurrent(next, context)
+                    },
+                    startAction = { SettingsIcon(Icons.Rounded.Tune) },
+                )
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = stringResource(R.string.settings_splash_skip_title),
+                    key = Prefs.Keys.AGENT_SPLASH_SKIP_ENABLED,
+                    icon = Icons.Rounded.AutoAwesome,
                     history = enhancementHistory,
                 )
                 ArrowPreference(
@@ -773,6 +829,21 @@ private fun SettingsPageContent(
                     title = stringResource(R.string.capability_enhancements),
                     startAction = { SettingsIcon(Icons.Rounded.Security) },
                     onClick = { onNavigate(AppRoute.SystemEnhance) },
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.route_app_access),
+                    summary = stringResource(R.string.app_access_summary),
+                    startAction = { SettingsIcon(Icons.Rounded.Lock) },
+                    onClick = { onNavigate(AppRoute.AppAccessSettings) },
+                )
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = stringResource(R.string.settings_payment_confirm_title),
+                    summary = stringResource(R.string.settings_payment_confirm_summary),
+                    key = Prefs.Keys.AGENT_PAYMENT_CONFIRM_ENABLED,
+                    icon = Icons.Rounded.Security,
+                    history = enhancementHistory,
                 )
             }
         }

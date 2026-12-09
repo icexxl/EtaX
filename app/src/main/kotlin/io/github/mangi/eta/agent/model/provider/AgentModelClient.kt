@@ -108,7 +108,7 @@ internal object AgentModelClient {
         toolExecutor: ToolExecutor,
         images: List<ModelImage> = emptyList(),
         history: List<ConversationMessage> = emptyList(),
-        provider: AgentProviderClient = ProviderClientFactory.getClient(config),
+        provider: AgentProviderClient = ProviderClientFactory.getMeteredClient(config),
         runController: AgentRunController = AgentRunController(),
         skillContext: SkillContext = SkillContext.EMPTY,
         memoryContext: AgentMemoryContext = AgentMemoryContext.DISABLED,
@@ -125,6 +125,8 @@ internal object AgentModelClient {
         assistantScreenContext: String = "",
         extraSystemContext: String = "",
         toolFilter: ((JSONArray) -> JSONArray)? = null,
+        toolGroupsController: io.github.icexxl.etax.enhance.tools.ToolGroupsController? = null,
+        compactionConfigOverride: (() -> Pair<ModelConfig, AgentProviderClient>?)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
         onEvent: (AgentEvent) -> Unit = {}
@@ -170,6 +172,11 @@ internal object AgentModelClient {
             executionContext = executionContext,
             extraSystemContext = extraSystemContext,
         ).length()
+        toolGroupsController?.preExpandFromRunContext(
+            history = history,
+            imagesCount = images.size,
+            assistantScreenContext = assistantScreenContext,
+        )
         fun toolsFor(capabilities: AgentToolCapabilities): JSONArray {
             if (rewriteReply) return JSONArray()
             val tools = AgentToolCatalog.build(
@@ -189,7 +196,8 @@ internal object AgentModelClient {
             for (index in 0 until additionalTools.length()) {
                 tools.put(additionalTools.opt(index))
             }
-            return toolFilter?.invoke(tools) ?: tools
+            val filtered = toolFilter?.invoke(tools) ?: tools
+            return toolGroupsController?.filterTools(filtered) ?: filtered
         }
         val tools = toolsFor(initialCapabilities)
         onEvent(
@@ -254,6 +262,7 @@ internal object AgentModelClient {
                 val unavailable = AgentToolRequirements.find(call.name)
                     ?.let { capabilitiesProvider().unavailableCode(call.name) }
                 if (unavailable == null) {
+                    toolGroupsController?.onDirectToolCall(call.name)
                     toolExecutor.execute(call)
                 } else {
                     ToolResult(
@@ -269,6 +278,7 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
+            compactionConfigOverride = compactionConfigOverride,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()

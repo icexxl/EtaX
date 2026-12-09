@@ -10,6 +10,25 @@ internal object AgentContextAppToolCatalog {
         tools
             .put(
                 AgentToolSchema.function(
+                    name = "enable_tool_group",
+                    description = "按需启用指定工具分组（gui：屏幕观察与触控操作；browser：网页浏览与抓取；terminal：终端与文件操作；all：全部）。启用后工具立即可用。",
+                    parameters = JSONObject()
+                        .put("type", "object")
+                        .put(
+                            "properties",
+                            JSONObject().put(
+                                "group",
+                                JSONObject()
+                                    .put("type", "string")
+                                    .put("enum", org.json.JSONArray(listOf("gui", "browser", "terminal", "all")))
+                                    .put("description", "要激活的工具分组名"),
+                            ),
+                        )
+                        .put("required", org.json.JSONArray(listOf("group"))),
+                )
+            )
+            .put(
+                AgentToolSchema.function(
                     name = "get_current_context",
                     description = "获取手机当前时间、时区和最近系统位置；涉及现在、今天、明天或所在位置时调用。",
                     parameters = JSONObject()

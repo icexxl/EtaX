@@ -3,6 +3,7 @@ package io.github.mangi.eta.agent.accessibility
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
+import io.github.icexxl.etax.enhance.wheel.WheelMath
 import io.github.mangi.eta.agent.accessibility.AccessibilityScrollHeuristics.hasScrollCapability
 
 internal data class NodeTraversalState(
@@ -135,6 +136,7 @@ internal object AccessibilityNodeTreeCollector {
                     },
                     selected = node.isSelected,
                     hint = hint,
+                    wheel = detectWheelNode(node, bounds, hasScrollCapability),
                     clickTarget = clickTarget,
                     longClickTarget = longClickTarget,
                     scrollTarget = scrollTarget,
@@ -165,6 +167,37 @@ internal object AccessibilityNodeTreeCollector {
         } finally {
             traversal.activePath.remove(node)
         }
+    }
+
+    private fun detectWheelNode(
+        node: AccessibilityNodeInfo,
+        bounds: Rect,
+        hasScrollCapability: Boolean,
+    ): Boolean {
+        val cls = node.className?.toString().orEmpty()
+        if (WheelMath.isWheelClassName(cls)) return true
+        if (!hasScrollCapability || bounds.isEmpty) return false
+        val childCount = node.childCount
+        if (childCount !in 3..12) return false
+        val items = ArrayList<WheelMath.Item>(childCount)
+        val childRect = Rect()
+        for (i in 0 until childCount) {
+            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+            if (!child.isVisibleToUser) continue
+            child.getBoundsInScreen(childRect)
+            if (childRect.isEmpty) continue
+            val label = child.realText().ifBlank { child.contentDescription?.toString().orEmpty() }.trim()
+            if (label.isNotEmpty()) {
+                items += WheelMath.Item(
+                    text = label,
+                    centerX = childRect.centerX(),
+                    centerY = childRect.centerY(),
+                    selected = child.isSelected,
+                    height = childRect.height(),
+                )
+            }
+        }
+        return WheelMath.looksLikeWheel(items, bounds.left, bounds.right)
     }
 }
 

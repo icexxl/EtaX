@@ -44,6 +44,7 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
+import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -204,6 +205,23 @@ internal class AgentRuntimeRunExecutor(
                     entrySurfaceGuard, checkpointRecorder,
                 )
             }
+            val isUnattendedRun = scheduledRunContext != null
+            val paymentInterceptor = io.github.icexxl.etax.enhance.safety.PaymentConfirmationInterceptor(
+                runController = runController,
+                emitEvent = { event ->
+                    acceptEvent(
+                        session,
+                        event,
+                        archivedEvents,
+                        entrySurfaceGuard,
+                        checkpointRecorder,
+                    )
+                },
+                isUnattended = {
+                    isUnattendedRun ||
+                        io.github.icexxl.etax.enhance.safety.PaymentConfirmationContext.isUnattended
+                },
+            )
             val executor = AgentLocalTools(
                 context = appContext,
                 logger = AndroidAgentLogger,
@@ -274,6 +292,9 @@ internal class AgentRuntimeRunExecutor(
                 runAvailableSkillIds = skillContext.installedSkills.mapTo(mutableSetOf()) { it.id },
                 pendingSkillConflict = pendingSkillConflict,
                 virtualDisplayEnabled = { currentPermissions().virtualDisplay },
+                hasPendingSteering = { runController.hasPendingSteering },
+                externalCheckCancellation = runController::throwIfCancelled,
+                paymentInterceptor = paymentInterceptor,
             )
             val routingExecutor = RoutingToolExecutor(
                 local = executor,
@@ -376,8 +397,14 @@ internal class AgentRuntimeRunExecutor(
                 } else {
                     null
                 }
+            val toolGroupsController = io.github.icexxl.etax.enhance.tools.ToolGroupsController(
+                enabled = Prefs.isEnabled(Prefs.Keys.AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED),
+            )
             val runToolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (call.name in ImageGenToolCatalog.names) {
+                if (call.name == io.github.icexxl.etax.enhance.tools.ToolGroupsController.TOOL_NAME) {
+                    val args = runCatching { JSONObject(call.argumentsJson) }.getOrNull() ?: JSONObject()
+                    toolGroupsController.enableGroup(args)
+                } else if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
                             JSONObject()
@@ -440,8 +467,41 @@ internal class AgentRuntimeRunExecutor(
                     }
                 }
             }
+            val activeRound = java.util.concurrent.atomic.AtomicInteger(1)
+            val failoverCandidates = runBlocking {
+                runCatching {
+                    val providers = ProviderRepository.allProviders()
+                    io.github.icexxl.etax.enhance.model.ModelGroupRepository.resolveFailoverCandidates(
+                        primaryConfig = request.config,
+                        providers = providers,
+                        buildConfig = RuntimeConfigRepository::buildRuntimeConfig,
+                    )
+                }.getOrElse { listOf(request.config) }
+            }
+            val failoverProvider = io.github.icexxl.etax.enhance.model.FailoverModelExecutor(
+                candidates = failoverCandidates,
+                clientFor = io.github.mangi.eta.agent.model.provider.ProviderClientFactory::getMeteredClient,
+                emitEvent = { failoverEvent ->
+                    acceptEvent(
+                        session,
+                        failoverEvent,
+                        archivedEvents,
+                        entrySurfaceGuard,
+                        checkpointRecorder,
+                    )
+                },
+                currentRoundProvider = { activeRound.get() },
+            )
+            val compactionConfigOverride: () -> Pair<AgentModelClient.ModelConfig, io.github.mangi.eta.agent.model.provider.AgentProviderClient>? = {
+                runBlocking {
+                    RuntimeConfigRepository.compactionRuntimeConfig(request.config)?.let { cfg ->
+                        cfg to io.github.mangi.eta.agent.model.provider.ProviderClientFactory.getMeteredClient(cfg)
+                    }
+                }
+            }
             val completedResponse = AgentModelClient.complete(
                 config = request.config,
+                provider = failoverProvider,
                 sessionId = request.effectiveModelSessionId,
                 operationId = request.runId,
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
@@ -465,6 +525,8 @@ internal class AgentRuntimeRunExecutor(
                 assistantScreenContext = request.assistantScreenContext,
                 extraSystemContext = scheduledRunContext?.buildSystemGuidance().orEmpty(),
                 toolFilter = scheduledToolFilter,
+                toolGroupsController = toolGroupsController,
+                compactionConfigOverride = compactionConfigOverride,
                 toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,
@@ -474,6 +536,7 @@ internal class AgentRuntimeRunExecutor(
                 additionalTools = runTools,
                 executionContext = executor.terminalExecutionContext,
             ) { event ->
+                if (event is AgentEvent.RoundStarted) activeRound.set(event.round)
                 timing.accept(event)
                 acceptEvent(
                     session,

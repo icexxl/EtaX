@@ -72,12 +72,15 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
+import io.github.mangi.eta.agent.overlay.PendingConfirmationUi
 import io.github.mangi.eta.agent.overlay.localizedText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -100,6 +103,7 @@ internal fun AgentOverlayCapsule(
     onStop: () -> Unit,
     onSupplementModeChange: (Boolean) -> Unit,
     onSupplement: (String) -> Unit,
+    onConfirm: (String, Boolean) -> Unit = { _, _ -> },
     virtualDisplay: VirtualDisplaySnapshot = VirtualDisplaySnapshot.Inactive,
     onTakeOverVirtualDisplay: () -> Unit = {},
     onResumeVirtualDisplay: () -> Unit = {},
@@ -283,7 +287,13 @@ internal fun AgentOverlayCapsule(
                             )
                             Spacer(Modifier.height(10.dp))
                         }
-                        if (supplementMode) {
+                        val pendingConfirm = state.pendingConfirmation
+                        if (pendingConfirm != null) {
+                            OverlayConfirmationSection(
+                                confirmation = pendingConfirm,
+                                onConfirm = onConfirm,
+                            )
+                        } else if (supplementMode) {
                             OverlaySupplementInput(
                                 state = supplementText,
                                 onCancel = { leaveSupplementMode() },
@@ -425,3 +435,62 @@ private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick
 private val CapsuleCorner = 22.dp
 private val StageOuterCorner = 28.dp
 private val SmoothOutEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+@Composable
+private fun OverlayConfirmationSection(
+    confirmation: PendingConfirmationUi,
+    onConfirm: (String, Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.confirm_gate_title),
+            color = MiuixTheme.colorScheme.error,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = confirmation.actionSummary,
+            color = MiuixTheme.colorScheme.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (confirmation.reason.isNotBlank()) {
+            Text(
+                text = confirmation.reason,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                text = stringResource(R.string.confirm_gate_deny),
+                onClick = { onConfirm(confirmation.requestId, false) },
+                modifier = Modifier.weight(1f),
+                minHeight = 34.dp,
+            )
+            TextButton(
+                text = stringResource(R.string.confirm_gate_approve),
+                onClick = { onConfirm(confirmation.requestId, true) },
+                modifier = Modifier.weight(1f),
+                minHeight = 34.dp,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}

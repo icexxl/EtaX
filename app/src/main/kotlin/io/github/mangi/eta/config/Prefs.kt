@@ -48,6 +48,10 @@ internal object Prefs {
         const val AGENT_AUTO_COMPACTION_ENABLED = "agent_auto_compaction_enabled"
         const val AGENT_SUBAGENT_ENABLED = "agent_subagent_enabled"
         const val AGENT_VIRTUAL_DISPLAY_ENABLED = "agent_virtual_display_enabled"
+        const val AGENT_VSCREEN_KEEP_APPS_AFTER_TASK = "agent_vscreen_keep_apps_after_task"
+        const val AGENT_SPLASH_SKIP_ENABLED = "agent_splash_skip_enabled"
+        const val AGENT_PAYMENT_CONFIRM_ENABLED = "agent_payment_confirm_enabled"
+        const val AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED = "agent_tool_groups_progressive_enabled"
         const val AGENT_KEEP_SCREEN_ON_ENABLED = "agent_keep_screen_on_enabled"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
@@ -67,6 +71,10 @@ internal object Prefs {
             AGENT_AUTO_COMPACTION_ENABLED to true,
             AGENT_SUBAGENT_ENABLED to true,
             AGENT_VIRTUAL_DISPLAY_ENABLED to true,
+            AGENT_VSCREEN_KEEP_APPS_AFTER_TASK to true,
+            AGENT_SPLASH_SKIP_ENABLED to false,
+            AGENT_PAYMENT_CONFIRM_ENABLED to true,
+            AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED to true,
             AGENT_KEEP_SCREEN_ON_ENABLED to true,
         )
 
@@ -81,6 +89,10 @@ internal object Prefs {
             AGENT_AUTO_COMPACTION_ENABLED,
             AGENT_SUBAGENT_ENABLED,
             AGENT_VIRTUAL_DISPLAY_ENABLED,
+            AGENT_VSCREEN_KEEP_APPS_AFTER_TASK,
+            AGENT_SPLASH_SKIP_ENABLED,
+            AGENT_PAYMENT_CONFIRM_ENABLED,
+            AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED,
             AGENT_KEEP_SCREEN_ON_ENABLED,
         )
     }
@@ -243,6 +255,8 @@ internal object Prefs {
         "tap" -> "tap_area"
         "long_press_element" -> "long_press"
         "scroll_element" -> "scroll"
+        "set_wheel" -> "scroll"
+        "do_steps" -> "tap_area"
         "input_text", "replace_text", "clear_text", "paste_text" -> "type_text"
         "wait", "wait_for_package" -> "wait_for_text"
         "browser_read", "browser_interact", "browser_screenshot" -> "browser_use"

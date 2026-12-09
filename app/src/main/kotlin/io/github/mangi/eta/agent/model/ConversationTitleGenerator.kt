@@ -28,7 +28,7 @@ internal class ConversationTitleGenerator(
     private val loadConfig: suspend (String?) -> AgentModelClient.ModelConfig? =
         RuntimeConfigRepository::titleGeneratorConfig,
     private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient =
-        ProviderClientFactory::getClient,
+        ProviderClientFactory::getMeteredClient,
     private val timeoutMs: Long = TIMEOUT_MS,
 ) {
     suspend fun generate(

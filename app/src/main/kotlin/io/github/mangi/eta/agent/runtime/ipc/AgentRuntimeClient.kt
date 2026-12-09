@@ -165,6 +165,20 @@ internal class AgentRuntimeClient(
         }
     }
 
+    fun respondConfirmation(
+        runId: String,
+        requestId: String,
+        approved: Boolean,
+    ): Boolean {
+        if (runId.isBlank() || requestId.isBlank()) return false
+        return withRuntimeMessenger(false) { serviceMessenger ->
+            val msg = Message.obtain(null, AgentRuntimeWire.MSG_CONFIRM_RESPONSE)
+            msg.data = AgentRuntimeWire.confirmResponseBundle(runId, requestId, approved)
+            serviceMessenger.send(msg)
+            true
+        }
+    }
+
     fun steerRun(runId: String, text: String): SteerOutcome {
         val trimmed = text.trim()
         if (runId.isBlank() || trimmed.isBlank()) return SteerOutcome.Rejected

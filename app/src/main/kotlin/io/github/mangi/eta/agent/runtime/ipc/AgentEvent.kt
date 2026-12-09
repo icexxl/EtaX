@@ -181,6 +181,35 @@ internal sealed interface AgentEvent {
             "user_supplement_received index=$index, chars=${text.length}"
     }
 
+    data class ConfirmationRequested(
+        val requestId: String,
+        val actionSummary: String,
+        val reason: String,
+        val packageName: String = "",
+        val nodeText: String = "",
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "confirmation_requested request_id=${requestId.toSafeLogToken()}, pkg=${packageName.toSafeLogToken()}"
+    }
+
+    data class ConfirmationResolved(
+        val requestId: String,
+        val approved: Boolean,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "confirmation_resolved request_id=${requestId.toSafeLogToken()}, approved=$approved"
+    }
+
+    data class ModelFailoverSwitched(
+        val round: Int,
+        val fromModel: String,
+        val toModel: String,
+        val reason: String,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "model_failover_switched round=$round, from=${fromModel.toSafeLogToken()}, to=${toModel.toSafeLogToken()}"
+    }
+
     data class ToolStarted(
         val round: Int,
         val toolCallId: String,

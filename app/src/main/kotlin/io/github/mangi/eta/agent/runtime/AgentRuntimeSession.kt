@@ -115,6 +115,17 @@ internal class AgentRuntimeSession(
         }
 
     private fun recordForReplay(event: AgentEvent) {
+        if (event is AgentEvent.ConfirmationResolved) {
+            replayEvents.removeAll {
+                it is AgentEvent.ConfirmationRequested && it.requestId == event.requestId
+            }
+            return
+        }
+        if (event is AgentEvent.RunFinished || event is AgentEvent.RunFailed) {
+            replayEvents.removeAll {
+                it is AgentEvent.ConfirmationRequested || it is AgentEvent.ConfirmationResolved
+            }
+        }
         val projected = event.replayProjection() ?: return
         if (projected is AgentEvent.SubagentProgress) {
             val existingIndex = replayEvents.indexOfLast {

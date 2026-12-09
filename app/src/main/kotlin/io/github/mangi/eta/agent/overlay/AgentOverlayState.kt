@@ -7,6 +7,15 @@ import io.github.mangi.eta.agent.runtime.GuiControlStatus
 /** Agent 浮窗所处的阶段。 */
 internal enum class AgentOverlayPhase { RUNNING, PAUSED, FINISHED, FAILED }
 
+@Immutable
+internal data class PendingConfirmationUi(
+    val requestId: String,
+    val actionSummary: String,
+    val reason: String,
+    val packageName: String = "",
+    val nodeText: String = "",
+)
+
 /**
  * Agent 浮窗的渲染状态。由 [AgentEvent] 流累积而来，[AgentOverlayBubble] 直接消费。
  */
@@ -23,6 +32,8 @@ internal data class AgentOverlayState(
     val thought: String = "",
     /** 当前在途的工具调用，保证多 Subagent 并发时不会因首个完成而提前切回思考态。 */
     val activeTools: List<ActiveTool> = emptyList(),
+    /** 高风险动作等待用户人工确认时的弹窗状态。 */
+    val pendingConfirmation: PendingConfirmationUi? = null,
 ) {
     @Immutable
     data class ActiveTool(
@@ -47,7 +58,8 @@ internal data class AgentOverlayState(
 internal fun AgentOverlayState.applyEvent(event: AgentEvent): AgentOverlayState {
     // 暂停在下一个检查点生效，之前已在途的工具结束等事件不能把文字切回运行态。
     if (phase == AgentOverlayPhase.PAUSED && event !is AgentEvent.RunFinished &&
-        event !is AgentEvent.RunFailed && event !is AgentEvent.GuiControlChanged) {
+        event !is AgentEvent.RunFailed && event !is AgentEvent.GuiControlChanged &&
+        event !is AgentEvent.ConfirmationRequested && event !is AgentEvent.ConfirmationResolved) {
         return this
     }
     return projectEvent(event)
@@ -64,6 +76,7 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         status = AgentOverlayStatus.Reasoning,
         detailText = "",
         activeTools = emptyList(),
+        pendingConfirmation = null,
     )
     is AgentEvent.RoundStarted -> copy(round = event.round).thinkingUnlessWorking()
     is AgentEvent.ProviderRequestStarted -> copy(round = event.round).thinkingUnlessWorking()
@@ -121,6 +134,7 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         round = event.round,
         status = AgentOverlayStatus.ResultReady,
         activeTools = emptyList(),
+        pendingConfirmation = null,
     )
 
     is AgentEvent.RunFailed -> copy(
@@ -128,7 +142,33 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         status = AgentOverlayStatus.RunFailed,
         detailText = event.reason,
         activeTools = emptyList(),
+        pendingConfirmation = null,
     )
+
+    is AgentEvent.ConfirmationRequested -> copy(
+        phase = AgentOverlayPhase.PAUSED,
+        status = AgentOverlayStatus.WaitingConfirmation,
+        detailText = event.actionSummary,
+        pendingConfirmation = PendingConfirmationUi(
+            requestId = event.requestId,
+            actionSummary = event.actionSummary,
+            reason = event.reason,
+            packageName = event.packageName,
+            nodeText = event.nodeText,
+        ),
+    )
+
+    is AgentEvent.ConfirmationResolved -> copy(
+        phase = AgentOverlayPhase.RUNNING,
+        status = AgentOverlayStatus.Reasoning,
+        detailText = "",
+        pendingConfirmation = null,
+    )
+
+    is AgentEvent.ModelFailoverSwitched -> copy(
+        round = event.round,
+        detailText = "${event.fromModel} → ${event.toModel}",
+    ).thinkingUnlessWorking()
 
     is AgentEvent.SearchSuggestions,
     is AgentEvent.AssistantBlockEnd,

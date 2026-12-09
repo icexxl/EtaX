@@ -14,6 +14,9 @@ internal fun AgentEvent.recoveryProjection(): AgentEvent? = when (this) {
     is AgentEvent.SearchSuggestions,
     is AgentEvent.GuiControlChanged,
     is AgentEvent.SubagentProgress,
+    is AgentEvent.ConfirmationRequested,
+    is AgentEvent.ConfirmationResolved,
+    is AgentEvent.ModelFailoverSwitched,
     -> null
     else -> replayProjection()
 }

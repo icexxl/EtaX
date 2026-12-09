@@ -65,7 +65,8 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "tap_area" -> Icons.Rounded.MyLocation
     "long_press", "long_press_element" -> Icons.Rounded.TouchApp
     "swipe" -> Icons.Rounded.OpenWith
-    "scroll", "scroll_element" -> Icons.Rounded.SwapVert
+    "scroll", "scroll_element", "set_wheel" -> Icons.Rounded.SwapVert
+    "do_steps" -> Icons.Rounded.AccountTree
     "clipboard", "paste_text" -> Icons.Rounded.ContentPasteGo
     "get_clipboard", "set_clipboard" -> Icons.Rounded.ContentPaste
     "type_text", "input_text" -> Icons.Rounded.Keyboard
@@ -73,6 +74,7 @@ internal fun iconForTool(toolId: String): ImageVector = when (toolId) {
     "clear_text" -> Icons.AutoMirrored.Rounded.Backspace
     "wait", "wait_text", "wait_for_text", "wait_for_package" -> Icons.Rounded.Schedule
     "search_apps" -> Icons.Rounded.Search
+    "enable_tool_group" -> Icons.Rounded.Extension
     "get_current_context" -> Icons.Rounded.Smartphone
     "open_app", "launch_app" -> Icons.Rounded.Apps
     "open_uri" -> Icons.AutoMirrored.Rounded.OpenInNew
