@@ -83,8 +83,6 @@ internal object AppUpdateChecker {
     }
 
     private val client = OkHttpClient.Builder()
-        .proxySelector(io.github.icexxl.etax.enhance.net.NetProxyManager.proxySelector)
-        .proxyAuthenticator(io.github.icexxl.etax.enhance.net.NetProxyManager.proxyAuthenticator)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .build()

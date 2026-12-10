@@ -37,16 +37,10 @@ internal object AgentHttpClient {
         .build()
 
     val client: OkHttpClient by lazy {
-        val built = OkHttpClient.Builder()
-            .proxySelector(io.github.icexxl.etax.enhance.net.NetProxyManager.proxySelector)
-            .proxyAuthenticator(io.github.icexxl.etax.enhance.net.NetProxyManager.proxyAuthenticator)
+        OkHttpClient.Builder()
             .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .writeTimeout(WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .build()
-        io.github.icexxl.etax.enhance.net.NetProxyManager.registerConnectionPoolEvictor {
-            built.connectionPool.evictAll()
-        }
-        built
     }
 }

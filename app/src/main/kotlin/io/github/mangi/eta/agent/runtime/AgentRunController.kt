@@ -23,6 +23,9 @@ internal class AgentRunController {
         val reason: String,
         val packageName: String = "",
         val nodeText: String = "",
+        val category: String = "gui",
+        val riskLevel: String = "",
+        val detailsJson: String = "",
     )
 
     private val lock = ReentrantLock()

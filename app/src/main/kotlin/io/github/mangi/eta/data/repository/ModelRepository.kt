@@ -94,7 +94,6 @@ internal object ModelRepository {
                 currentModels(providerId).filterNot { it.id == modelId },
             )
         }
-        io.github.icexxl.etax.enhance.model.ModelGroupRepository.pruneDeletedModels(providerId, setOf(modelId))
         ProviderRepository.repairSelection()
     }
 
@@ -106,7 +105,6 @@ internal object ModelRepository {
                 currentModels(providerId).filterNot { it.id in modelIds },
             )
         }
-        io.github.icexxl.etax.enhance.model.ModelGroupRepository.pruneDeletedModels(providerId, modelIds)
         ProviderRepository.repairSelection()
     }
 

@@ -53,7 +53,6 @@ internal class AgentLoop(
     private val purpose: ProviderRequestPurpose = ProviderRequestPurpose.CHAT,
     private val roleplayContext: RoleplayRunContext? = null,
     initialSupplementIndex: Int = 0,
-    private val compactionConfigOverride: (() -> Pair<AgentModelClient.ModelConfig, AgentProviderClient>?)? = null,
 ) {
     data class Result(
         val content: String,
@@ -85,7 +84,6 @@ internal class AgentLoop(
         mainSessionId = sessionId,
         messageProjector = { source -> roleplayContext?.projectMessages(source) ?: source },
         enableCacheReuse = true,
-        compactionConfigOverride = compactionConfigOverride,
     )
     private var supplementIndex = initialSupplementIndex
 

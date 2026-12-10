@@ -707,7 +707,6 @@ internal class AgentBrowserSession(
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-                io.github.icexxl.etax.enhance.net.NetProxyManager.applyWebViewProxy()
                 contextWrapper = wrapper
                 webView = view
                 layoutOffscreenOnMain(view)
@@ -1022,7 +1021,6 @@ internal class AgentBrowserSession(
     private inner class BrowserClient : WebViewClient() {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             if (webView !== view) return
-            io.github.icexxl.etax.enhance.net.NetProxyManager.resetWebViewAuthRetries()
             currentUrl = url.orEmpty()
             currentHost = hostOf(currentUrl)
             currentTitle = view.title.orEmpty()
@@ -1094,18 +1092,6 @@ internal class AgentBrowserSession(
             }
             currentLoadWaiter?.complete(LoadOutcome(false, "RENDERER_GONE", "网页渲染进程已退出"))
             return true
-        }
-
-        override fun onReceivedHttpAuthRequest(
-            view: WebView,
-            handler: android.webkit.HttpAuthHandler,
-            host: String,
-            realm: String,
-        ) {
-            if (io.github.icexxl.etax.enhance.net.NetProxyManager.handleWebViewProxyAuth(handler, host, realm)) {
-                return
-            }
-            super.onReceivedHttpAuthRequest(view, handler, host, realm)
         }
     }
 

@@ -15,6 +15,9 @@ internal data class PendingConfirmationChatUi(
     val actionSummary: String,
     val reason: String,
     val packageName: String = "",
+    val category: String = "gui",
+    val riskLevel: String = "",
+    val detailsJson: String = "",
 )
 
 @Immutable

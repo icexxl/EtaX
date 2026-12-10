@@ -11,9 +11,14 @@ import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-internal class LoopbackAuthorizationReceiver(port: Int = CodexOAuth.CALLBACK_PORT) : AutoCloseable {
+internal class LoopbackAuthorizationReceiver(
+    port: Int = CodexOAuth.CALLBACK_PORT,
+    rawCallbackPath: String = "/auth/callback",
+    private val expectedIssuer: String? = OAuthProvider.OPENAI.issuer,
+) : AutoCloseable {
+    private val callbackPath: String = if (rawCallbackPath.startsWith("/")) rawCallbackPath else "/$rawCallbackPath"
     private val server = ServerSocket(port, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 1_000 }
-    val redirectUri: String = "http://127.0.0.1:${server.localPort}/auth/callback"
+    val redirectUri: String = "http://127.0.0.1:${server.localPort}$callbackPath"
 
     fun awaitCode(state: String, controller: AgentRunController): String {
         val deadline = System.nanoTime() + 600_000_000_000L
@@ -77,9 +82,9 @@ internal class LoopbackAuthorizationReceiver(port: Int = CodexOAuth.CALLBACK_POR
             "oauth_callback_invalid",
             AppStrings.get(R.string.auth_err_callback_invalid, "登录回调无效"),
         )
-        if (!target.startsWith("/auth/callback?")) invalid()
-        val url = (redirectUri.substringBefore("/auth/callback") + target).toHttpUrlOrNull() ?: invalid()
-        if (url.encodedPath != "/auth/callback" || url.fragment != null) invalid()
+        if (!target.startsWith("$callbackPath?")) invalid()
+        val url = (redirectUri.substringBefore(callbackPath) + target).toHttpUrlOrNull() ?: invalid()
+        if (url.encodedPath != callbackPath || url.fragment != null) invalid()
         fun value(name: String): String? {
             val values = url.queryParameterValues(name)
             if (values.size > 1) invalid()
@@ -87,7 +92,7 @@ internal class LoopbackAuthorizationReceiver(port: Int = CodexOAuth.CALLBACK_POR
         }
         val receivedState = value("state") ?: invalid()
         if (!MessageDigest.isEqual(state.toByteArray(Charsets.UTF_8), receivedState.toByteArray(Charsets.UTF_8))) invalid()
-        value("iss")?.let { if (it != OAuthProvider.OPENAI.issuer) invalid() }
+        value("iss")?.let { if (expectedIssuer != null && it != expectedIssuer) invalid() }
         value("error")?.let {
             throw ProviderAuthException(
                 "oauth_access_denied",

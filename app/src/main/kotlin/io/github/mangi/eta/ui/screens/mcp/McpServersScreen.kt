@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +32,8 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -53,12 +57,15 @@ import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.mcp.McpServerManager
 import io.github.mangi.eta.agent.mcp.validateMcpEndpoint
+import io.github.mangi.eta.data.model.McpAuthConfig
 import io.github.mangi.eta.data.model.McpAuthorizationType
 import io.github.mangi.eta.data.model.McpDiscoveryTruncation
 import io.github.mangi.eta.data.model.McpProtocolMode
+import io.github.mangi.eta.data.model.McpSecretPlacement
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpToolDefinition
 import io.github.mangi.eta.data.repository.McpServerRepository
+import io.github.mangi.eta.ui.components.ChoiceChip
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.ListEmptyState
 import io.github.mangi.eta.ui.components.PreferenceGroupItem
@@ -76,6 +83,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -111,6 +119,13 @@ internal fun McpServersScreen(
     val totalEnabledTools = servers.sumOf { server ->
         server.tools.count { it.name in server.enabledToolNames }
     }
+    var authType by remember { mutableStateOf(McpAuthorizationType.NONE) }
+    var secretPlacement by remember { mutableStateOf(McpSecretPlacement.HEADER) }
+    val paramNameState = remember { TextFieldState(initialText = "Authorization") }
+    val valuePrefixState = remember { TextFieldState(initialText = "Bearer ") }
+    val urlHasQuerySecret = remember(urlState.text.toString()) {
+        hasQuerySecretWarning(urlState.text.toString())
+    }
     val allServersToolsEnabled = totalTools > 0 && totalEnabledTools == totalTools
     val onToggleAllServersTools: () -> Unit = {
         val target = !allServersToolsEnabled
@@ -132,7 +147,17 @@ internal fun McpServersScreen(
     val onConfirmAdd: () -> Unit = {
         val normalizedName = nameState.text.toString().trim()
         val normalizedUrl = urlState.text.toString().trim()
-        val token = tokenState.text.toString()
+        val secret = tokenState.text.toString().trim()
+        val cfg = when (authType) {
+            McpAuthorizationType.API_KEY -> McpAuthConfig(
+                placement = secretPlacement,
+                paramName = paramNameState.text.toString().trim().ifBlank {
+                    if (secretPlacement == McpSecretPlacement.QUERY) "key" else "Authorization"
+                },
+                valuePrefix = if (secretPlacement == McpSecretPlacement.QUERY) "" else valuePrefixState.text.toString(),
+            )
+            else -> McpAuthConfig()
+        }
         error = when {
             normalizedName.isBlank() -> resources.getString(R.string.mcp_name_required)
             else -> runCatching { validateMcpEndpoint(normalizedUrl) }
@@ -143,19 +168,27 @@ internal fun McpServersScreen(
                 working = true
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
+                        val effectiveAuth = if (authType == McpAuthorizationType.BEARER && secret.isBlank()) {
+                            McpAuthorizationType.NONE
+                        } else if (authType == McpAuthorizationType.API_KEY && secret.isBlank()) {
+                            McpAuthorizationType.NONE
+                        } else {
+                            authType
+                        }
                         val draft = McpServerSetting(
                             id = "",
                             name = normalizedName,
                             url = normalizedUrl,
                             protocolMode = McpProtocolMode.AUTO,
-                            authorizationType = if (token.isBlank()) {
-                                McpAuthorizationType.NONE
-                            } else {
-                                McpAuthorizationType.BEARER
-                            },
+                            authorizationType = effectiveAuth,
+                            authConfig = cfg,
                         )
-                        val discovered = McpServerManager.discover(draft, token)
-                        McpServerRepository.add(discovered, token)
+                        if (effectiveAuth == McpAuthorizationType.OAUTH2) {
+                            McpServerRepository.add(draft, "")
+                        } else {
+                            val discovered = McpServerManager.discover(draft, secret)
+                            McpServerRepository.add(discovered, secret)
+                        }
                     }
                 }
                 working = false
@@ -164,17 +197,23 @@ internal fun McpServersScreen(
                     nameState.clearText()
                     urlState.clearText()
                     tokenState.clearText()
+                    authType = McpAuthorizationType.NONE
+                    secretPlacement = McpSecretPlacement.HEADER
                     error = null
-                    val messageRes = if (it.toolsTruncationReason != null) {
-                        R.string.mcp_server_added_truncated
+                    if (it.authorizationType == McpAuthorizationType.OAUTH2) {
+                        onNavigate(AppRoute.McpServerDetail(it.id))
                     } else {
-                        R.string.mcp_server_added
+                        val messageRes = if (it.toolsTruncationReason != null) {
+                            R.string.mcp_server_added_truncated
+                        } else {
+                            R.string.mcp_server_added
+                        }
+                        Toast.makeText(
+                            context,
+                            resources.getString(messageRes, it.tools.size),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     }
-                    Toast.makeText(
-                        context,
-                        resources.getString(messageRes, it.tools.size),
-                        Toast.LENGTH_SHORT,
-                    ).show()
                 }.onFailure {
                     error = it.message ?: resources.getString(R.string.mcp_connection_failed)
                 }
@@ -186,6 +225,11 @@ internal fun McpServersScreen(
         title = stringResource(R.string.route_mcp_servers),
         onBack = onBack,
         actions = {
+            TopBarActionButton(
+                icon = Icons.Rounded.TravelExplore,
+                contentDescription = stringResource(R.string.mcp_catalog_action),
+                onClick = { onNavigate(AppRoute.McpCatalog) },
+            )
             TopBarActionButton(
                 icon = MiuixIcons.Glass.Add,
                 contentDescription = stringResource(R.string.mcp_add_server),
@@ -199,7 +243,7 @@ internal fun McpServersScreen(
                 title = stringResource(R.string.mcp_add_server),
                 onDismissRequest = { if (!working) showAdd = false },
             ) {
-                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier
@@ -222,13 +266,55 @@ internal fun McpServersScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        SecureTextField(
-                            state = tokenState,
-                            label = stringResource(R.string.mcp_bearer_optional),
-                            colors = glassOverlayTextFieldColors(),
+                        if (urlHasQuerySecret) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MiuixTheme.colorScheme.error.copy(alpha = 0.08f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Warning,
+                                    contentDescription = null,
+                                    tint = MiuixTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.mcp_url_query_key_warning),
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                        McpAuthEditorSection(
+                            authType = authType,
+                            onAuthTypeChange = { next ->
+                                authType = next
+                                if (next == McpAuthorizationType.API_KEY && paramNameState.text.toString() == "Authorization") {
+                                    secretPlacement = McpSecretPlacement.QUERY
+                                    paramNameState.clearText()
+                                    paramNameState.edit { append("key") }
+                                    valuePrefixState.clearText()
+                                }
+                            },
+                            placement = secretPlacement,
+                            onPlacementChange = { next ->
+                                secretPlacement = next
+                                paramNameState.clearText()
+                                valuePrefixState.clearText()
+                                if (next == McpSecretPlacement.QUERY) {
+                                    paramNameState.edit { append("key") }
+                                } else {
+                                    paramNameState.edit { append("X-API-Key") }
+                                }
+                            },
+                            paramNameState = paramNameState,
+                            valuePrefixState = valuePrefixState,
+                            secretState = tokenState,
                             enabled = !working,
-                            visible = false,
-                            modifier = Modifier.fillMaxWidth(),
                         )
                         error?.let {
                             Text(
@@ -281,10 +367,17 @@ internal fun McpServersScreen(
                         summary = stringResource(R.string.mcp_empty_summary),
                         icon = Icons.Rounded.Hub,
                         action = {
-                            TextButton(
-                                text = stringResource(R.string.mcp_add_server),
-                                onClick = { showAdd = true },
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                TextButton(
+                                    text = stringResource(R.string.mcp_catalog_browse),
+                                    onClick = { onNavigate(AppRoute.McpCatalog) },
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                )
+                                TextButton(
+                                    text = stringResource(R.string.mcp_catalog_manual_add),
+                                    onClick = { showAdd = true },
+                                )
+                            }
                         },
                     )
                 } else {
@@ -294,13 +387,15 @@ internal fun McpServersScreen(
                         } else {
                             R.string.mcp_server_row_summary
                         }
+                        val toolPart = stringResource(
+                            summaryRes,
+                            server.activeTools.size,
+                            server.tools.size,
+                        )
+                        val authPart = mcpAuthSummaryLabel(server)
                         ArrowPreference(
                             title = server.name,
-                            summary = stringResource(
-                                summaryRes,
-                                server.activeTools.size,
-                                server.tools.size,
-                            ),
+                            summary = "$toolPart · $authPart",
                             onClick = { onNavigate(AppRoute.McpServerDetail(server.id)) },
                         )
                     }
@@ -324,12 +419,27 @@ internal fun McpServerDetailScreen(
     var showDelete by remember { mutableStateOf(false) }
     var showToken by remember { mutableStateOf(false) }
     val tokenState = remember { TextFieldState() }
+    var editAuthType by remember(server?.id, server?.authorizationType) {
+        mutableStateOf(server?.authorizationType ?: McpAuthorizationType.NONE)
+    }
+    var editPlacement by remember(server?.id, server?.authConfig) {
+        mutableStateOf(server?.authConfig?.placement ?: McpSecretPlacement.HEADER)
+    }
+    val editParamNameState = remember(server?.id, server?.authConfig) {
+        TextFieldState(initialText = server?.authConfig?.paramName ?: "Authorization")
+    }
+    val editValuePrefixState = remember(server?.id, server?.authConfig) {
+        TextFieldState(initialText = server?.authConfig?.valuePrefix ?: "Bearer ")
+    }
 
     var optimisticServerEnabled by remember(server?.id, server?.enabled) {
         mutableStateOf(server?.enabled ?: true)
     }
     var optimisticEnabledTools by remember(server?.id, server?.enabledToolNames) {
         mutableStateOf(server?.enabledToolNames.orEmpty())
+    }
+    var optimisticApprovalOverrides by remember(server?.id, server?.approvalOverrides) {
+        mutableStateOf(server?.approvalOverrides.orEmpty())
     }
 
     val onToggleServerEnabled: (Boolean) -> Unit = { enabled ->
@@ -401,6 +511,34 @@ internal fun McpServerDetailScreen(
         }
     }
 
+    val onCycleToolApproval: (McpToolDefinition) -> Unit = { tool ->
+        val previous = optimisticApprovalOverrides
+        val currentOverride = previous[tool.name]
+        val nextOverride: Boolean? = when (currentOverride) {
+            null -> true
+            true -> false
+            false -> null
+        }
+        val nextMap = previous.toMutableMap().apply {
+            if (nextOverride == null) remove(tool.name) else put(tool.name, nextOverride)
+        }
+        optimisticApprovalOverrides = nextMap
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    McpServerRepository.setToolApprovalOverride(serverId, tool.name, nextOverride)
+                }
+            }.onFailure { failure ->
+                optimisticApprovalOverrides = previous
+                Toast.makeText(
+                    context,
+                    failure.message ?: resources.getString(R.string.settings_write_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
     val onRefresh: () -> Unit = {
         scope.launch {
             working = true
@@ -428,17 +566,42 @@ internal fun McpServerDetailScreen(
 
     val saveToken: () -> Unit = {
         server?.let { current ->
-            val token = tokenState.text.toString()
+            val token = tokenState.text.toString().trim()
+            val nextAuth = when {
+                editAuthType == McpAuthorizationType.NONE -> McpAuthorizationType.NONE
+                editAuthType == McpAuthorizationType.OAUTH2 -> McpAuthorizationType.OAUTH2
+                editAuthType == McpAuthorizationType.API_KEY && token.isNotEmpty() -> McpAuthorizationType.API_KEY
+                editAuthType == McpAuthorizationType.BEARER && token.isNotEmpty() -> McpAuthorizationType.BEARER
+                editAuthType == current.authorizationType -> current.authorizationType
+                else -> McpAuthorizationType.NONE
+            }
+            val nextCfg = if (nextAuth == McpAuthorizationType.API_KEY) {
+                current.authConfig.copy(
+                    placement = editPlacement,
+                    paramName = editParamNameState.text.toString().trim().ifBlank {
+                        if (editPlacement == McpSecretPlacement.QUERY) "key" else "Authorization"
+                    },
+                    valuePrefix = if (editPlacement == McpSecretPlacement.QUERY) {
+                        ""
+                    } else {
+                        editValuePrefixState.text.toString()
+                    },
+                )
+            } else {
+                current.authConfig
+            }
             scope.launch(Dispatchers.IO) {
                 McpServerRepository.update(
-                    current.copy(
-                        authorizationType = if (token.isBlank()) {
-                            McpAuthorizationType.NONE
-                        } else {
-                            McpAuthorizationType.BEARER
-                        },
+                    server = current.copy(
+                        authorizationType = nextAuth,
+                        authConfig = nextCfg,
                     ),
-                    bearerToken = token,
+                    bearerToken = when {
+                        nextAuth == McpAuthorizationType.NONE -> ""
+                        nextAuth == McpAuthorizationType.OAUTH2 -> null
+                        token.isNotEmpty() -> token
+                        else -> null
+                    },
                 )
             }
             tokenState.clearText()
@@ -466,15 +629,46 @@ internal fun McpServerDetailScreen(
                 summary = stringResource(R.string.mcp_update_token_summary),
                 onDismissRequest = { showToken = false },
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SecureTextField(
-                        state = tokenState,
-                        label = stringResource(R.string.mcp_bearer_token),
-                        colors = glassOverlayTextFieldColors(),
-                        visible = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                Column(modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        McpAuthEditorSection(
+                            authType = editAuthType,
+                            onAuthTypeChange = { next ->
+                                editAuthType = next
+                                if (next == McpAuthorizationType.API_KEY &&
+                                    editParamNameState.text.toString() == "Authorization"
+                                ) {
+                                    editPlacement = McpSecretPlacement.QUERY
+                                    editParamNameState.clearText()
+                                    editParamNameState.edit { append("key") }
+                                    editValuePrefixState.clearText()
+                                }
+                            },
+                            placement = editPlacement,
+                            onPlacementChange = { next ->
+                                editPlacement = next
+                                editParamNameState.clearText()
+                                editValuePrefixState.clearText()
+                                if (next == McpSecretPlacement.QUERY) {
+                                    editParamNameState.edit { append("key") }
+                                } else {
+                                    editParamNameState.edit { append("X-API-Key") }
+                                }
+                            },
+                            paramNameState = editParamNameState,
+                            valuePrefixState = editValuePrefixState,
+                            secretState = tokenState,
+                            enabled = true,
+                        )
+                    }
                     DialogActions(
+                        modifier = Modifier.padding(top = 16.dp),
                         confirmText = stringResource(R.string.action_save),
                         onCancel = { showToken = false },
                         onConfirm = saveToken,
@@ -524,15 +718,10 @@ internal fun McpServerDetailScreen(
                 )
                 ArrowPreference(
                     title = stringResource(R.string.mcp_update_token),
-                    summary = stringResource(
-                        if (server.authorizationType == McpAuthorizationType.BEARER) {
-                            R.string.mcp_token_configured
-                        } else {
-                            R.string.mcp_no_authentication
-                        },
-                    ),
+                    summary = mcpAuthSummaryLabel(server),
                     onClick = { showToken = true },
                 )
+                McpServerDetailAuthHook.renderExtraAuthSection?.invoke(server)
             }
         }
 
@@ -603,9 +792,12 @@ internal fun McpServerDetailScreen(
                     isLast = index == server.tools.lastIndex,
                 ) {
                     McpToolSwitchRow(
+                        server = server,
                         tool = tool,
                         checked = tool.name in optimisticEnabledTools,
+                        approvalOverride = optimisticApprovalOverrides[tool.name],
                         onCheckedChange = { enabled -> onToggleTool(tool, enabled) },
+                        onCycleApproval = { onCycleToolApproval(tool) },
                     )
                 }
             }
@@ -635,11 +827,21 @@ internal fun McpServerDetailScreen(
  */
 @Composable
 private fun McpToolSwitchRow(
+    server: McpServerSetting,
     tool: McpToolDefinition,
     checked: Boolean,
+    approvalOverride: Boolean?,
     onCheckedChange: (Boolean) -> Unit,
+    onCycleApproval: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val autoAssessment = remember(server.id, server.presetId, server.url, tool) {
+        io.github.icexxl.etax.enhance.mcp.approval.McpRiskEvaluator.assess(
+            globalApprovalEnabled = true,
+            server = server.copy(approvalOverrides = emptyMap()),
+            tool = tool,
+        )
+    }
     val displayTitle = tool.title.ifBlank { tool.name }
     val showRawName = tool.title.isNotBlank() && tool.title != tool.name
     val fallbackSummary = if (tool.readOnlyHint == true) {
@@ -775,6 +977,44 @@ private fun McpToolSwitchRow(
                 )
             }
         }
+
+        val policyLabelRes = when (approvalOverride) {
+            true -> R.string.mcp_approval_policy_always
+            false -> R.string.mcp_approval_policy_never
+            null -> if (autoAssessment.requiresApproval) {
+                R.string.mcp_approval_policy_auto_confirm
+            } else {
+                R.string.mcp_approval_policy_auto_allow
+            }
+        }
+        val policyNeedsConfirm = approvalOverride == true || (approvalOverride == null && autoAssessment.requiresApproval)
+        val policyBg = if (policyNeedsConfirm) {
+            MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
+        } else {
+            MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+        }
+        val policyFg = if (policyNeedsConfirm) {
+            MiuixTheme.colorScheme.primary
+        } else {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        }
+        Row(
+            modifier = Modifier
+                .padding(top = 6.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(policyBg)
+                .clickable(role = Role.Button, onClick = onCycleApproval)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(policyLabelRes),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = policyFg,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -800,4 +1040,126 @@ private fun McpDiscoveryTruncation.summaryRes(): Int = when (this) {
     McpDiscoveryTruncation.PAGE_LIMIT -> R.string.mcp_tools_truncated_page_limit
     McpDiscoveryTruncation.SIZE_LIMIT -> R.string.mcp_tools_truncated_size_limit
     McpDiscoveryTruncation.CURSOR_LOOP -> R.string.mcp_tools_truncated_cursor_loop
+}
+
+internal object McpServerDetailAuthHook {
+    @Volatile
+    var renderExtraAuthSection: (@Composable (McpServerSetting) -> Unit)? = null
+
+    @Volatile
+    var oauthStatusLabelProvider: ((McpServerSetting) -> Int?)? = null
+}
+
+@Composable
+private fun mcpAuthSummaryLabel(server: McpServerSetting): String = when (server.authorizationType) {
+    McpAuthorizationType.BEARER -> stringResource(R.string.mcp_auth_summary_bearer)
+    McpAuthorizationType.API_KEY -> if (server.authConfig.placement == McpSecretPlacement.QUERY) {
+        stringResource(R.string.mcp_auth_summary_api_key_query, server.authConfig.paramName.ifBlank { "key" })
+    } else {
+        stringResource(R.string.mcp_auth_summary_api_key_header, server.authConfig.paramName.ifBlank { "Authorization" })
+    }
+    McpAuthorizationType.OAUTH2 -> {
+        val statusRes = McpServerDetailAuthHook.oauthStatusLabelProvider?.invoke(server)
+            ?: R.string.mcp_auth_summary_oauth_unauth
+        stringResource(statusRes)
+    }
+    else -> stringResource(R.string.mcp_auth_summary_none)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun McpAuthEditorSection(
+    authType: String,
+    onAuthTypeChange: (String) -> Unit,
+    placement: McpSecretPlacement,
+    onPlacementChange: (McpSecretPlacement) -> Unit,
+    paramNameState: TextFieldState,
+    valuePrefixState: TextFieldState,
+    secretState: TextFieldState,
+    enabled: Boolean,
+) {
+    Text(
+        text = stringResource(R.string.mcp_auth_type_label),
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        listOf(
+            McpAuthorizationType.NONE to stringResource(R.string.mcp_auth_type_none),
+            McpAuthorizationType.BEARER to stringResource(R.string.mcp_auth_type_bearer),
+            McpAuthorizationType.API_KEY to stringResource(R.string.mcp_auth_type_api_key),
+            McpAuthorizationType.OAUTH2 to stringResource(R.string.mcp_auth_type_oauth2),
+        ).forEach { (value, label) ->
+            ChoiceChip(
+                text = label,
+                selected = authType == value,
+                enabled = enabled,
+                onClick = { onAuthTypeChange(value) },
+            )
+        }
+    }
+    if (authType == McpAuthorizationType.API_KEY) {
+        Text(
+            text = stringResource(R.string.mcp_auth_placement_label),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ChoiceChip(
+                text = stringResource(R.string.mcp_auth_placement_header),
+                selected = placement == McpSecretPlacement.HEADER,
+                enabled = enabled,
+                onClick = { onPlacementChange(McpSecretPlacement.HEADER) },
+            )
+            ChoiceChip(
+                text = stringResource(R.string.mcp_auth_placement_query),
+                selected = placement == McpSecretPlacement.QUERY,
+                enabled = enabled,
+                onClick = { onPlacementChange(McpSecretPlacement.QUERY) },
+            )
+        }
+        GlassTextField(
+            state = paramNameState,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            label = stringResource(R.string.mcp_auth_param_name),
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (placement == McpSecretPlacement.HEADER) {
+            GlassTextField(
+                state = valuePrefixState,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                label = stringResource(R.string.mcp_auth_value_prefix),
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    if (authType == McpAuthorizationType.BEARER || authType == McpAuthorizationType.API_KEY) {
+        SecureTextField(
+            state = secretState,
+            label = if (authType == McpAuthorizationType.BEARER) {
+                stringResource(R.string.mcp_bearer_token)
+            } else {
+                stringResource(R.string.mcp_auth_secret_input)
+            },
+            colors = glassOverlayTextFieldColors(),
+            enabled = enabled,
+            visible = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private fun hasQuerySecretWarning(rawUrl: String): Boolean {
+    val query = rawUrl.substringAfter('?', "").lowercase()
+    if (query.isBlank()) return false
+    return listOf("key=", "ak=", "token=", "api_key=", "apikey=", "secret=")
+        .any { marker -> query.startsWith(marker) || "&$marker" in query }
 }

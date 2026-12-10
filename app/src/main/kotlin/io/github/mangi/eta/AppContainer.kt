@@ -57,6 +57,7 @@ internal class AppContainer(
         agentMemoryRepository.init(appContext)
         providerRepository.init(appContext)
         mcpServerRepository.init(appContext)
+        io.github.icexxl.etax.enhance.mcp.oauth.McpOAuthSessionManager.ensureInitialized()
         scheduledTaskRepository.init(appContext)
 
         scheduleBackgroundWarmup()

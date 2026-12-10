@@ -126,7 +126,6 @@ internal object AgentModelClient {
         extraSystemContext: String = "",
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         toolGroupsController: io.github.icexxl.etax.enhance.tools.ToolGroupsController? = null,
-        compactionConfigOverride: (() -> Pair<ModelConfig, AgentProviderClient>?)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
         onTranscript: (List<ConversationMessage>) -> Unit = {},
         onEvent: (AgentEvent) -> Unit = {}
@@ -278,7 +277,6 @@ internal object AgentModelClient {
             roleplayContext = roleplayContext,
             initialSupplementIndex = initialSupplementIndex,
             toolsForRound = ::toolsForRound,
-            compactionConfigOverride = compactionConfigOverride,
         )
         val result = try {
             if (compactOnly) loop.compactOnly() else loop.run()

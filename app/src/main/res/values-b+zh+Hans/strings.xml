@@ -1557,20 +1557,6 @@
   <string name="tool_enable_tool_group">启用工具分组</string>
   <string name="settings_progressive_tools_title">渐进式工具加载</string>
   <string name="settings_progressive_tools_summary">初始仅加载核心工具，按需展开界面操控、浏览器或终端分组以减少 Token 占用</string>
-  <string name="route_model_groups">模型组与轻量路由</string>
-  <string name="settings_model_groups_summary">配置主备故障转移模型组与标题/摘要/子代理轻量模型路由</string>
-  <string name="model_groups_section_title">故障转移模型组</string>
-  <string name="model_groups_empty_title">暂无模型组</string>
-  <string name="model_groups_empty_summary">添加备用模型链后，主模型遇到限流、超时或鉴权异常时自动顺延切换</string>
-  <string name="model_groups_add">新建模型组</string>
-  <string name="model_groups_active_badge">当前主备组</string>
-  <string name="model_groups_lightweight_title">轻量化后台路由</string>
-  <string name="model_groups_lightweight_toggle">启用轻量模型路由</string>
-  <string name="model_groups_lightweight_summary">未单独指定专属模型时，为标题提炼、独立上下文摘要及子代理自动选用更省快的模型</string>
-  <string name="model_groups_role_title">标题提炼模型</string>
-  <string name="model_groups_role_compaction">上下文摘要模型（独立模式）</string>
-  <string name="model_groups_role_subagent">Subagent 默认模型</string>
-  <string name="model_groups_follow_main">跟随主模型或各自独立设置</string>
   <string name="route_token_usage">用量统计与耗时</string>
   <string name="settings_token_usage_summary">按天/模型/渠道统计全源 Token 消耗与每步执行耗时</string>
   <string name="token_usage_tab_overview">每日概览</string>
@@ -1580,16 +1566,4 @@
   <string name="token_usage_clear_confirm">确定清空所有已记录的 Token 账本与步骤耗时统计？此操作无法撤销。</string>
   <string name="token_usage_empty_title">暂无用量记录</string>
   <string name="token_usage_empty_summary">对话、标题、摘要、语音润色、子代理与 OpenClaw 用量会自动汇总于此</string>
-  <string name="route_net_proxy">统一网络代理</string>
-  <string name="settings_net_proxy_summary">加密保存，统一接管模型接口、浏览器 WebView 与终端环境</string>
-  <string name="net_proxy_enable_title">启用全局统一代理</string>
-  <string name="net_proxy_enable_summary">统一覆盖 API 请求、应用更新、内置浏览器及 PRoot/Chroot 环境变量</string>
-  <string name="net_proxy_type">代理协议</string>
-  <string name="net_proxy_host">服务器地址</string>
-  <string name="net_proxy_port">端口</string>
-  <string name="net_proxy_username">用户名（可选）</string>
-  <string name="net_proxy_password">密码（可选）</string>
-  <string name="net_proxy_bypass">直连绕过列表（逗号分隔）</string>
-  <string name="net_proxy_save">保存代理配置</string>
-  <string name="net_proxy_test">测试代理连通性</string>
 </resources>

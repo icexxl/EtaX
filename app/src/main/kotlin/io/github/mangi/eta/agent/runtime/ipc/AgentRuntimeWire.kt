@@ -952,20 +952,15 @@ internal object AgentRuntimeWire {
                 putString("reason", event.reason.boundedText(512))
                 putString("package_name", event.packageName)
                 putString("node_text", event.nodeText.boundedText(256))
+                putString("category", event.category)
+                putString("risk_level", event.riskLevel)
+                putString("details_json", event.detailsJson.boundedText(2_048))
             }
 
             is AgentEvent.ConfirmationResolved -> {
                 putString(KEY_TYPE, "confirmation_resolved")
                 putString("request_id", event.requestId)
                 putBoolean("approved", event.approved)
-            }
-
-            is AgentEvent.ModelFailoverSwitched -> {
-                putString(KEY_TYPE, "model_failover_switched")
-                putInt("round", event.round)
-                putString("from_model", event.fromModel)
-                putString("to_model", event.toModel)
-                putString("reason", event.reason.boundedText(256))
             }
         }
     }
@@ -1133,18 +1128,14 @@ internal object AgentRuntimeWire {
             reason = bundle.getString("reason").orEmpty(),
             packageName = bundle.getString("package_name").orEmpty(),
             nodeText = bundle.getString("node_text").orEmpty(),
+            category = bundle.getString("category").orEmpty().ifBlank { "gui" },
+            riskLevel = bundle.getString("risk_level").orEmpty(),
+            detailsJson = bundle.getString("details_json").orEmpty(),
         )
 
         "confirmation_resolved" -> AgentEvent.ConfirmationResolved(
             requestId = bundle.getString("request_id").orEmpty(),
             approved = bundle.getBoolean("approved"),
-        )
-
-        "model_failover_switched" -> AgentEvent.ModelFailoverSwitched(
-            round = bundle.getInt("round"),
-            fromModel = bundle.getString("from_model").orEmpty(),
-            toModel = bundle.getString("to_model").orEmpty(),
-            reason = bundle.getString("reason").orEmpty(),
         )
 
         else -> null

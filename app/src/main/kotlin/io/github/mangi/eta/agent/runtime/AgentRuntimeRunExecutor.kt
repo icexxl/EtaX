@@ -44,7 +44,6 @@ import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.data.repository.AgentMemoryRepository
 import io.github.mangi.eta.data.repository.ImageGenSettingsRepository
-import io.github.mangi.eta.data.repository.ProviderRepository
 import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -296,9 +295,25 @@ internal class AgentRuntimeRunExecutor(
                 externalCheckCancellation = runController::throwIfCancelled,
                 paymentInterceptor = paymentInterceptor,
             )
+            val mcpApprovalGate = io.github.icexxl.etax.enhance.mcp.approval.McpApprovalGate(
+                runController = runController,
+                emitEvent = { event ->
+                    acceptEvent(
+                        session,
+                        event,
+                        archivedEvents,
+                        entrySurfaceGuard,
+                        checkpointRecorder,
+                    )
+                },
+                isUnattended = {
+                    isUnattendedRun ||
+                        io.github.icexxl.etax.enhance.safety.PaymentConfirmationContext.isUnattended
+                },
+            )
             val routingExecutor = RoutingToolExecutor(
                 local = executor,
-                mcp = McpToolExecutor(mcpSnapshot),
+                mcp = McpToolExecutor(mcpSnapshot, mcpApprovalGate),
             )
             toolExecutor = routingExecutor
             toolsBinding = runController.register(routingExecutor::close)
@@ -467,41 +482,8 @@ internal class AgentRuntimeRunExecutor(
                     }
                 }
             }
-            val activeRound = java.util.concurrent.atomic.AtomicInteger(1)
-            val failoverCandidates = runBlocking {
-                runCatching {
-                    val providers = ProviderRepository.allProviders()
-                    io.github.icexxl.etax.enhance.model.ModelGroupRepository.resolveFailoverCandidates(
-                        primaryConfig = request.config,
-                        providers = providers,
-                        buildConfig = RuntimeConfigRepository::buildRuntimeConfig,
-                    )
-                }.getOrElse { listOf(request.config) }
-            }
-            val failoverProvider = io.github.icexxl.etax.enhance.model.FailoverModelExecutor(
-                candidates = failoverCandidates,
-                clientFor = io.github.mangi.eta.agent.model.provider.ProviderClientFactory::getMeteredClient,
-                emitEvent = { failoverEvent ->
-                    acceptEvent(
-                        session,
-                        failoverEvent,
-                        archivedEvents,
-                        entrySurfaceGuard,
-                        checkpointRecorder,
-                    )
-                },
-                currentRoundProvider = { activeRound.get() },
-            )
-            val compactionConfigOverride: () -> Pair<AgentModelClient.ModelConfig, io.github.mangi.eta.agent.model.provider.AgentProviderClient>? = {
-                runBlocking {
-                    RuntimeConfigRepository.compactionRuntimeConfig(request.config)?.let { cfg ->
-                        cfg to io.github.mangi.eta.agent.model.provider.ProviderClientFactory.getMeteredClient(cfg)
-                    }
-                }
-            }
             val completedResponse = AgentModelClient.complete(
                 config = request.config,
-                provider = failoverProvider,
                 sessionId = request.effectiveModelSessionId,
                 operationId = request.runId,
                 initialUserMessageId = uiPayload?.promptMessageId(request.runId) ?: "user-${request.runId}",
@@ -526,7 +508,6 @@ internal class AgentRuntimeRunExecutor(
                 extraSystemContext = scheduledRunContext?.buildSystemGuidance().orEmpty(),
                 toolFilter = scheduledToolFilter,
                 toolGroupsController = toolGroupsController,
-                compactionConfigOverride = compactionConfigOverride,
                 toolExecutor = runToolExecutor,
                 images = request.images,
                 history = request.history,
@@ -536,7 +517,6 @@ internal class AgentRuntimeRunExecutor(
                 additionalTools = runTools,
                 executionContext = executor.terminalExecutionContext,
             ) { event ->
-                if (event is AgentEvent.RoundStarted) activeRound.set(event.round)
                 timing.accept(event)
                 acceptEvent(
                     session,

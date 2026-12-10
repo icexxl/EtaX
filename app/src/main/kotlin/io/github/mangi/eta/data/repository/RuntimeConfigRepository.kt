@@ -70,7 +70,6 @@ internal object RuntimeConfigRepository {
     suspend fun assistantOverlayRuntimeConfig(): AgentModelClient.ModelConfig? {
         val settings = SettingsDataStore.assistantOverlaySettings()
         val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
-            ?: io.github.icexxl.etax.enhance.model.ModelGroupRepository.lightweightTitleModelId()
         val base = if (customModelId != null) {
             ProviderRepository.ensureBuiltInsMerged()
             ProviderRepository.allProviders().enabledModel(customModelId)?.let { (provider, model) ->
@@ -116,7 +115,6 @@ internal object RuntimeConfigRepository {
         val settings = SettingsDataStore.conversationTitleSettings()
         if (!settings.enabled) return null
         val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
-            ?: io.github.icexxl.etax.enhance.model.ModelGroupRepository.lightweightTitleModelId()
         val base = if (customModelId != null) {
             ProviderRepository.ensureBuiltInsMerged()
             ProviderRepository.allProviders().enabledModel(customModelId)?.let { (provider, model) ->
@@ -178,7 +176,6 @@ internal object RuntimeConfigRepository {
     ): AgentModelClient.ModelConfig {
         val settings = SettingsDataStore.subagentSettings()
         val secondaryModelId = settings.modelId?.takeIf { it.isNotBlank() }
-            ?: io.github.icexxl.etax.enhance.model.ModelGroupRepository.lightweightSubagentModelId()
         val resolvedSecondary = if (secondaryModelId != null) {
             ProviderRepository.ensureBuiltInsMerged()
             ProviderRepository.allProviders().enabledModel(secondaryModelId)
@@ -256,40 +253,6 @@ internal object RuntimeConfigRepository {
         val provider = settings.selectedProviderId?.let { ProviderRepository.providerById(it) } ?: return null
         val model = provider.selectedOrFirstModel(settings.selectedModelId) ?: return null
         return buildRuntimeConfig(provider, model)
-    }
-
-    suspend fun compactionRuntimeConfig(
-        primaryConfig: AgentModelClient.ModelConfig,
-    ): AgentModelClient.ModelConfig? {
-        val compactModelId = io.github.icexxl.etax.enhance.model.ModelGroupRepository.lightweightCompactionModelId()
-            ?.takeIf { it.isNotBlank() } ?: return null
-        ProviderRepository.ensureBuiltInsMerged()
-        val resolved = ProviderRepository.allProviders().enabledModel(compactModelId) ?: return null
-        if (resolved.provider.id == primaryConfig.providerId && resolved.model.modelId == primaryConfig.model) {
-            return null
-        }
-        val base = buildRuntimeConfig(resolved.provider, resolved.model)
-        val caps = base.reasoningCapabilities
-        val lowEffort = when {
-            caps == null -> ReasoningEffort.OFF
-            ReasoningEffort.OFF in caps.selectableEfforts -> ReasoningEffort.OFF
-            else -> caps.selectableEfforts.filter { it != ReasoningEffort.DEFAULT }
-                .minByOrNull(ReasoningEffort::rank)
-                ?: ReasoningEffort.DEFAULT
-        }
-        return base.copy(
-            terminalTools = false,
-            browserTools = false,
-            deviceDirectTools = false,
-            deviceSensitiveReadTools = false,
-            deviceSensitiveActionTools = false,
-            subagentTools = false,
-            hostedWebSearchEnabled = false,
-            autoCompactionEnabled = false,
-            supportsSearchSuggestions = false,
-            thinkingEnabled = lowEffort.enablesReasoning,
-            reasoningEffort = lowEffort,
-        )
     }
 
     /** 会话绑定的模型仍可用时使用它，否则回落到默认模型。 */

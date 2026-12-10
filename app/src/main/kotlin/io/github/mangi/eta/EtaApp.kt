@@ -29,11 +29,10 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
 
     override fun onCreate() {
         super.onCreate()
-        io.github.icexxl.etax.enhance.net.NetProxyManager.init(this)
+        io.github.icexxl.etax.enhance.mcp.ui.registerMcpOAuthUiHooks()
         AppStrings.init(this)
         Prefs.initLocal(this)
         io.github.icexxl.etax.enhance.safety.AppAccessStore.init(this)
-        io.github.icexxl.etax.enhance.model.ModelGroupRepository.init(this)
         io.github.icexxl.etax.enhance.usage.UsageLedgerStore.init(this)
         if (!AppProcessPolicy.shouldInitializeFullRuntime(Application.getProcessName(), packageName)) {
             return

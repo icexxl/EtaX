@@ -110,24 +110,15 @@ internal class AgentModelFailure(
                 failure,
             )
             is SSLException, is ProtocolException -> null
-            is IOException -> {
-                val proxyActive = io.github.icexxl.etax.enhance.net.NetProxyManager.currentConfig().enabled
-                val msg = failure.message.orEmpty()
-                val hint = if (proxyActive || msg.contains("407") || msg.contains("proxy", ignoreCase = true)) {
-                    "模型连接中断（如启用了统一网络代理，请检查代理地址、端口及 407 鉴权凭据是否正确）。"
-                } else {
-                    AppStrings.get(
-                        R.string.model_err_connection_failed,
-                        "模型连接中断或暂时无法建立，请检查网络与服务商状态。",
-                    )
-                }
-                AgentModelFailure(
-                    "MODEL_CONNECTION_FAILED",
-                    true,
-                    hint,
-                    failure,
-                )
-            }
+            is IOException -> AgentModelFailure(
+                "MODEL_CONNECTION_FAILED",
+                true,
+                AppStrings.get(
+                    R.string.model_err_connection_failed,
+                    "模型连接中断或暂时无法建立，请检查网络与服务商状态。",
+                ),
+                failure,
+            )
             else -> null
         }
 

@@ -93,7 +93,6 @@ internal class AgentRunMessageProjector(
         is AgentEvent.RoundStarted,
         is AgentEvent.ConfirmationRequested,
         is AgentEvent.ConfirmationResolved,
-        is AgentEvent.ModelFailoverSwitched,
         -> messages
     }
 

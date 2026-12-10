@@ -11,7 +11,27 @@ internal object McpProtocolMode {
 internal object McpAuthorizationType {
     const val NONE = "none"
     const val BEARER = "bearer"
+    const val API_KEY = "api_key"
+    const val OAUTH2 = "oauth2"
 }
+
+@Serializable
+internal enum class McpSecretPlacement {
+    HEADER,
+    QUERY,
+}
+
+/** 仅保存非敏感认证元数据；真实密钥/Token 严禁写入此结构。 */
+@Serializable
+internal data class McpAuthConfig(
+    val placement: McpSecretPlacement = McpSecretPlacement.HEADER,
+    val paramName: String = "Authorization",
+    val valuePrefix: String = "Bearer ",
+    val oauthClientId: String = "",
+    val oauthScope: String = "",
+    val oauthCallbackPort: Int = 0,
+    val oauthAuthServerMetadataUrl: String = "",
+)
 
 internal enum class McpDiscoveryTruncation(val wireValue: String) {
     TOOL_LIMIT("tool_limit"),
@@ -54,6 +74,9 @@ internal data class McpServerSetting(
     val lastProtocolVersion: String? = null,
     val toolsExpireAt: Long? = null,
     val toolsTruncationReason: McpDiscoveryTruncation? = null,
+    val presetId: String = "",
+    val authConfig: McpAuthConfig = McpAuthConfig(),
+    val approvalOverrides: Map<String, Boolean> = emptyMap(),
 ) {
     val activeTools: List<McpToolDefinition>
         get() = if (!enabled) {

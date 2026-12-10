@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.JoinLeft
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -479,22 +478,10 @@ private fun SettingsPageContent(
                     onClick = { onNavigate(AppRoute.ModelProviders) },
                 )
                 ArrowPreference(
-                    title = stringResource(R.string.route_model_groups),
-                    summary = stringResource(R.string.settings_model_groups_summary),
-                    startAction = { SettingsIcon(Icons.Rounded.Layers) },
-                    onClick = { onNavigate(AppRoute.ModelGroups) },
-                )
-                ArrowPreference(
                     title = stringResource(R.string.route_token_usage),
                     summary = stringResource(R.string.settings_token_usage_summary),
                     startAction = { SettingsIcon(Icons.Rounded.Insights) },
                     onClick = { onNavigate(AppRoute.TokenUsage) },
-                )
-                ArrowPreference(
-                    title = stringResource(R.string.route_net_proxy),
-                    summary = stringResource(R.string.settings_net_proxy_summary),
-                    startAction = { SettingsIcon(Icons.Rounded.Language) },
-                    onClick = { onNavigate(AppRoute.NetProxySettings) },
                 )
                 SwitchPref(
                     context = context,
@@ -842,6 +829,15 @@ private fun SettingsPageContent(
                     title = stringResource(R.string.settings_payment_confirm_title),
                     summary = stringResource(R.string.settings_payment_confirm_summary),
                     key = Prefs.Keys.AGENT_PAYMENT_CONFIRM_ENABLED,
+                    icon = Icons.Rounded.Security,
+                    history = enhancementHistory,
+                )
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = stringResource(R.string.settings_mcp_approval_title),
+                    summary = stringResource(R.string.settings_mcp_approval_summary),
+                    key = Prefs.Keys.AGENT_MCP_APPROVAL_ENABLED,
                     icon = Icons.Rounded.Security,
                     history = enhancementHistory,
                 )

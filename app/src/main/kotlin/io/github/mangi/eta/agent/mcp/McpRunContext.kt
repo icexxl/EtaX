@@ -1,7 +1,14 @@
 package io.github.mangi.eta.agent.mcp
 
 import android.util.Base64
+import io.github.icexxl.etax.enhance.mcp.McpAuthLifecycle
+import io.github.icexxl.etax.enhance.mcp.McpAuthRequiredException
+import io.github.icexxl.etax.enhance.mcp.McpAuthResolver
+import io.github.icexxl.etax.enhance.mcp.StaticMcpAuthResolver
+import io.github.icexxl.etax.enhance.mcp.approval.McpApprovalGate
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
+import io.github.mangi.eta.data.model.McpAuthorizationType
 import io.github.mangi.eta.data.model.McpProtocolMode
 import io.github.mangi.eta.data.model.McpServerSetting
 import io.github.mangi.eta.data.model.McpToolDefinition
@@ -14,8 +21,27 @@ internal class McpRunTool(
     val modelName: String,
     val server: McpServerSetting,
     val definition: McpToolDefinition,
-    val bearerToken: String?,
-)
+    val authResolver: McpAuthResolver,
+) {
+    constructor(
+        modelName: String,
+        server: McpServerSetting,
+        definition: McpToolDefinition,
+        bearerToken: String?,
+    ) : this(
+        modelName = modelName,
+        server = server,
+        definition = definition,
+        authResolver = StaticMcpAuthResolver.from(
+            server = if (bearerToken != null && server.authorizationType == McpAuthorizationType.NONE) {
+                server.copy(authorizationType = McpAuthorizationType.BEARER)
+            } else {
+                server
+            },
+            secret = bearerToken,
+        ),
+    )
+}
 
 /** 一次 run 使用冻结的 MCP 工具目录，设置变更从下一次 run 生效。 */
 internal class McpRunSnapshot(
@@ -54,13 +80,18 @@ internal class McpRunSnapshot(
             val projected = mutableListOf<McpRunTool>()
             val now = System.currentTimeMillis()
             McpServerRepository.enabledServers().forEach { configured ->
-                val bearerToken = McpServerRepository.bearerToken(configured.id)
+                if (configured.authorizationType == McpAuthorizationType.OAUTH2 &&
+                    McpAuthLifecycle.isOAuthReadyForRun?.invoke(configured.id) != true
+                ) {
+                    return@forEach
+                }
+                val authResolver = McpServerRepository.resolveAuthResolver(configured)
                 val needsRefresh = configured.lastProtocolVersion == null ||
                     configured.lastProtocolVersion == McpProtocolMode.LATEST &&
                     (configured.toolsExpireAt == null || configured.toolsExpireAt <= now)
                 val server = if (needsRefresh) {
                     runCatching {
-                        McpServerManager.discover(configured, bearerToken).also {
+                        McpServerManager.discover(configured, authResolver).also {
                             McpServerRepository.update(it)
                         }
                     }.getOrNull()
@@ -74,7 +105,7 @@ internal class McpRunSnapshot(
                         modelName = modelToolName(server.id, tool.name),
                         server = server,
                         definition = tool,
-                        bearerToken = bearerToken,
+                        authResolver = authResolver,
                     )
                 }
             }
@@ -101,6 +132,7 @@ internal class McpRunSnapshot(
 
 internal class McpToolExecutor(
     private val snapshot: McpRunSnapshot,
+    private val approvalGate: McpApprovalGate? = null,
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
     private val lifecycleLock = Any()
     private val clients = mutableMapOf<String, McpHttpClient>()
@@ -113,16 +145,40 @@ internal class McpToolExecutor(
         )
         val arguments = runCatching { JSONObject(toolCall.argumentsJson.ifBlank { "{}" }) }
             .getOrElse { return failure("INVALID_ARGUMENT", "MCP 工具参数不是 JSON object") }
-        return runCatching {
+        approvalGate?.checkBeforeCall(tool, arguments)?.let { rejectedJson ->
+            return AgentModelClient.ToolResult(
+                content = rejectedJson,
+                sensitive = true,
+            )
+        }
+        return try {
             val client = synchronized(lifecycleLock) {
                 if (closed) return failure("MCP_EXECUTOR_CLOSED", "MCP 工具执行器已关闭")
                 clients[tool.server.id] ?: McpHttpClient(
                     server = tool.server,
-                    bearerToken = tool.bearerToken,
+                    authResolver = tool.authResolver,
                 ).also { clients[tool.server.id] = it }
             }
             adaptResult(tool, client.callTool(tool.definition, arguments))
-        }.getOrElse {
+        } catch (cancelled: AgentRunCancelledException) {
+            throw cancelled
+        } catch (authError: McpAuthRequiredException) {
+            failure(
+                code = "MCP_AUTH_REQUIRED",
+                message = "MCP 服务器「${tool.server.name}」授权已过期或权限不足，请告知用户前往「设置 → MCP 服务器 → ${tool.server.name}」重新授权。",
+            )
+        } catch (statusError: McpHttpStatusException) {
+            if ((statusError.code == 401 || statusError.code == 403) &&
+                tool.server.authorizationType == McpAuthorizationType.OAUTH2
+            ) {
+                failure(
+                    code = "MCP_AUTH_REQUIRED",
+                    message = "MCP 服务器「${tool.server.name}」返回 HTTP ${statusError.code}，请前往「设置 → MCP 服务器 → ${tool.server.name}」重新授权。",
+                )
+            } else {
+                failure("MCP_CALL_FAILED", "MCP 工具调用失败（HTTP ${statusError.code}）")
+            }
+        } catch (_: Throwable) {
             failure("MCP_CALL_FAILED", "MCP 工具调用失败")
         }
     }

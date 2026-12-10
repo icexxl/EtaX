@@ -42,17 +42,9 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object AppAccessSettings : AppRoute
 
-    /** 模型故障转移组与轻量化路由设置页。 */
-    @Serializable
-    data object ModelGroups : AppRoute
-
     /** 全源 Token 用量与耗时统计页。 */
     @Serializable
     data object TokenUsage : AppRoute
-
-    /** 全局统一网络代理设置页。 */
-    @Serializable
-    data object NetProxySettings : AppRoute
 
     @Serializable
     data object ScheduledTasks : AppRoute
@@ -143,6 +135,9 @@ sealed interface AppRoute : NavKey {
 
     @Serializable
     data object McpServers : AppRoute
+
+    @Serializable
+    data object McpCatalog : AppRoute
 
     @Serializable
     data class McpServerDetail(val serverId: String) : AppRoute

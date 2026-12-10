@@ -14,6 +14,9 @@ internal data class PendingConfirmationUi(
     val reason: String,
     val packageName: String = "",
     val nodeText: String = "",
+    val category: String = "gui",
+    val riskLevel: String = "",
+    val detailsJson: String = "",
 )
 
 /**
@@ -155,6 +158,9 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
             reason = event.reason,
             packageName = event.packageName,
             nodeText = event.nodeText,
+            category = event.category,
+            riskLevel = event.riskLevel,
+            detailsJson = event.detailsJson,
         ),
     )
 
@@ -164,11 +170,6 @@ private fun AgentOverlayState.projectEvent(event: AgentEvent): AgentOverlayState
         detailText = "",
         pendingConfirmation = null,
     )
-
-    is AgentEvent.ModelFailoverSwitched -> copy(
-        round = event.round,
-        detailText = "${event.fromModel} → ${event.toModel}",
-    ).thinkingUnlessWorking()
 
     is AgentEvent.SearchSuggestions,
     is AgentEvent.AssistantBlockEnd,

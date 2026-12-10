@@ -47,4 +47,75 @@
     <string name="mcp_err_http_status">MCP 請求失敗：HTTP %1$d %2$s</string>
     <string name="mcp_err_protocol_code">MCP 協定錯誤：code=%1$d %2$s</string>
     <string name="mcp_err_invalid_url">MCP 位址無效</string>
+
+    <string name="route_mcp_catalog">精選連接器</string>
+    <string name="settings_mcp_approval_title">MCP 敏感動作確認</string>
+    <string name="settings_mcp_approval_summary">觸發外部寫入、交易下單或刪除類 MCP 工具前暫停彈窗確認，排程任務與子代理自動拒絕</string>
+
+    <string name="mcp_catalog_action">精選目錄</string>
+    <string name="mcp_catalog_browse">瀏覽精選連接器</string>
+    <string name="mcp_catalog_manual_add">手動新增</string>
+    <string name="mcp_catalog_search">搜尋連接器名稱或能力…</string>
+    <string name="mcp_catalog_added_badge">已新增</string>
+    <string name="mcp_catalog_cat_all">推薦</string>
+    <string name="mcp_catalog_cat_productivity">效率開發</string>
+    <string name="mcp_catalog_cat_life_travel">生活出行</string>
+    <string name="mcp_catalog_cat_notes">筆記知識</string>
+    <string name="mcp_catalog_cat_design_storage">設計儲存</string>
+    <string name="mcp_catalog_region_cn">中國</string>
+    <string name="mcp_catalog_region_global">全球</string>
+    <string name="mcp_catalog_open_console">前往主控台取得憑證</string>
+    <string name="mcp_catalog_guide_title">取得指引</string>
+    <string name="mcp_catalog_connect_import">一鍵連線並匯入</string>
+    <string name="mcp_catalog_transaction_notice">此連接器含下單、叫車或領券等交易動作，執行時將強制二次確認。</string>
+
+    <string name="mcp_auth_type_label">驗證方式</string>
+    <string name="mcp_auth_type_none">無驗證</string>
+    <string name="mcp_auth_type_bearer">Bearer Token</string>
+    <string name="mcp_auth_type_api_key">API Key (Query / Header)</string>
+    <string name="mcp_auth_type_oauth2">OAuth 2.1</string>
+    <string name="mcp_auth_placement_label">注入位置</string>
+    <string name="mcp_auth_placement_header">HTTP Header</string>
+    <string name="mcp_auth_placement_query">URL Query 參數</string>
+    <string name="mcp_auth_param_name">參數名稱</string>
+    <string name="mcp_auth_value_prefix">值前綴（可選）</string>
+    <string name="mcp_auth_secret_input">API Key / Token</string>
+    <string name="mcp_auth_summary_none">免金鑰直連</string>
+    <string name="mcp_auth_summary_bearer">已設定 Bearer Token</string>
+    <string name="mcp_auth_summary_api_key_query">已設定 API Key（Query 參數：%1$s）</string>
+    <string name="mcp_auth_summary_api_key_header">已設定 API Key（Header：%1$s）</string>
+    <string name="mcp_auth_summary_oauth_connected">OAuth 2.1 已授權</string>
+    <string name="mcp_auth_summary_oauth_reauth">OAuth 需要重新授權</string>
+    <string name="mcp_auth_summary_oauth_unauth">OAuth 未授權</string>
+    <string name="mcp_url_query_key_warning">偵測到 URL 似乎包含金鑰參數，建議使用下方「API Key (Query)」單獨加密儲存，避免明文寫入資料庫。</string>
+
+    <string name="mcp_approval_title_high">高危 MCP 操作確認</string>
+    <string name="mcp_approval_title_write">外部 MCP 寫入確認</string>
+    <string name="mcp_approval_risk_destructive">破壞性</string>
+    <string name="mcp_approval_risk_guard">交易風險</string>
+    <string name="mcp_approval_risk_write">外部寫入</string>
+    <string name="mcp_approval_risk_open_world">外部服務</string>
+    <string name="mcp_approval_risk_manual">始終確認</string>
+    <string name="mcp_approval_tech_details">技術詳情</string>
+    <string name="mcp_approval_policy_auto_confirm">自動（需確認）</string>
+    <string name="mcp_approval_policy_auto_allow">自動（免確認）</string>
+    <string name="mcp_approval_policy_always">始終確認</string>
+    <string name="mcp_approval_policy_never">免確認</string>
+
+    <string name="mcp_oauth_authorize">前往瀏覽器一鍵授權</string>
+    <string name="mcp_oauth_reauthorize">重新授權</string>
+    <string name="mcp_oauth_disconnect">登出</string>
+    <string name="mcp_oauth_waiting_title">等待瀏覽器授權完成…</string>
+    <string name="mcp_oauth_waiting_hint">若瀏覽器未自動跳回 EtaX，請複製網址列中的 127.0.0.1 回呼連結並貼上至下方：</string>
+    <string name="mcp_oauth_reopen_browser">重新開啟瀏覽器</string>
+    <string name="mcp_oauth_manual_url_label">貼上回呼連結</string>
+    <string name="mcp_oauth_manual_submit">送出回呼連結</string>
+    <string name="mcp_oauth_cancel">取消授權</string>
+    <string name="mcp_oauth_advanced_options">進階 OAuth 選項</string>
+    <string name="mcp_oauth_client_id">預先註冊 Client ID（可選）</string>
+    <string name="mcp_oauth_scope">自訂 Scope（空白分隔，可選）</string>
+    <string name="mcp_oauth_callback_port">固定回呼連接埠（0 表示隨機）</string>
+    <string name="mcp_oauth_metadata_url">AS Metadata URL 覆寫（可選）</string>
+    <string name="mcp_oauth_authorized_toast">%1$s OAuth 授權成功</string>
+    <string name="mcp_oauth_reauth_reason_banner">授權已失效或權限不足（%1$s），請重新授權以繼續使用。</string>
 </resources>

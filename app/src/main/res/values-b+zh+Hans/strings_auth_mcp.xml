@@ -47,4 +47,75 @@
     <string name="mcp_err_http_status">MCP 请求失败：HTTP %1$d %2$s</string>
     <string name="mcp_err_protocol_code">MCP 协议错误：code=%1$d %2$s</string>
     <string name="mcp_err_invalid_url">MCP 地址无效</string>
+
+    <string name="route_mcp_catalog">精选连接器</string>
+    <string name="settings_mcp_approval_title">MCP 敏感动作确认</string>
+    <string name="settings_mcp_approval_summary">触发外部写入、交易下单或删除类 MCP 工具前暂停弹窗确认，定时任务与子代理自动拒绝</string>
+
+    <string name="mcp_catalog_action">精选目录</string>
+    <string name="mcp_catalog_browse">浏览精选连接器</string>
+    <string name="mcp_catalog_manual_add">手动添加</string>
+    <string name="mcp_catalog_search">搜索连接器名称或能力…</string>
+    <string name="mcp_catalog_added_badge">已添加</string>
+    <string name="mcp_catalog_cat_all">推荐</string>
+    <string name="mcp_catalog_cat_productivity">效率开发</string>
+    <string name="mcp_catalog_cat_life_travel">生活出行</string>
+    <string name="mcp_catalog_cat_notes">笔记知识</string>
+    <string name="mcp_catalog_cat_design_storage">设计存储</string>
+    <string name="mcp_catalog_region_cn">中国</string>
+    <string name="mcp_catalog_region_global">全球</string>
+    <string name="mcp_catalog_open_console">前往控制台获取凭据</string>
+    <string name="mcp_catalog_guide_title">获取指引</string>
+    <string name="mcp_catalog_connect_import">一键连接并导入</string>
+    <string name="mcp_catalog_transaction_notice">此连接器含下单、叫车或领券等交易动作，运行时将强制二次确认。</string>
+
+    <string name="mcp_auth_type_label">认证方式</string>
+    <string name="mcp_auth_type_none">无认证</string>
+    <string name="mcp_auth_type_bearer">Bearer Token</string>
+    <string name="mcp_auth_type_api_key">API Key (Query / Header)</string>
+    <string name="mcp_auth_type_oauth2">OAuth 2.1</string>
+    <string name="mcp_auth_placement_label">注入位置</string>
+    <string name="mcp_auth_placement_header">HTTP Header</string>
+    <string name="mcp_auth_placement_query">URL Query 参数</string>
+    <string name="mcp_auth_param_name">参数名</string>
+    <string name="mcp_auth_value_prefix">值前缀（可选）</string>
+    <string name="mcp_auth_secret_input">API Key / Token</string>
+    <string name="mcp_auth_summary_none">免密钥直连</string>
+    <string name="mcp_auth_summary_bearer">已配置 Bearer Token</string>
+    <string name="mcp_auth_summary_api_key_query">已配置 API Key（Query 参数：%1$s）</string>
+    <string name="mcp_auth_summary_api_key_header">已配置 API Key（Header：%1$s）</string>
+    <string name="mcp_auth_summary_oauth_connected">OAuth 2.1 已授权</string>
+    <string name="mcp_auth_summary_oauth_reauth">OAuth 需要重新授权</string>
+    <string name="mcp_auth_summary_oauth_unauth">OAuth 未授权</string>
+    <string name="mcp_url_query_key_warning">检测到 URL 似乎包含密钥参数，建议使用下方「API Key (Query)」单独加密保存，避免明文写入数据库。</string>
+
+    <string name="mcp_approval_title_high">高危 MCP 操作确认</string>
+    <string name="mcp_approval_title_write">外部 MCP 写入确认</string>
+    <string name="mcp_approval_risk_destructive">破坏性</string>
+    <string name="mcp_approval_risk_guard">交易风险</string>
+    <string name="mcp_approval_risk_write">外部写入</string>
+    <string name="mcp_approval_risk_open_world">外部服务</string>
+    <string name="mcp_approval_risk_manual">始终确认</string>
+    <string name="mcp_approval_tech_details">技术详情</string>
+    <string name="mcp_approval_policy_auto_confirm">自动（需确认）</string>
+    <string name="mcp_approval_policy_auto_allow">自动（免确认）</string>
+    <string name="mcp_approval_policy_always">始终确认</string>
+    <string name="mcp_approval_policy_never">免确认</string>
+
+    <string name="mcp_oauth_authorize">前往浏览器一键授权</string>
+    <string name="mcp_oauth_reauthorize">重新授权</string>
+    <string name="mcp_oauth_disconnect">退出登录</string>
+    <string name="mcp_oauth_waiting_title">等待浏览器授权完成…</string>
+    <string name="mcp_oauth_waiting_hint">若浏览器未自动跳回 EtaX，请复制地址栏中的 127.0.0.1 回调链接并粘贴到下方：</string>
+    <string name="mcp_oauth_reopen_browser">重新打开浏览器</string>
+    <string name="mcp_oauth_manual_url_label">粘贴回调链接</string>
+    <string name="mcp_oauth_manual_submit">提交回调链接</string>
+    <string name="mcp_oauth_cancel">取消授权</string>
+    <string name="mcp_oauth_advanced_options">高级 OAuth 选项</string>
+    <string name="mcp_oauth_client_id">预注册 Client ID（可选）</string>
+    <string name="mcp_oauth_scope">自定义 Scope（空格分隔，可选）</string>
+    <string name="mcp_oauth_callback_port">固定回调端口（0 表示随机）</string>
+    <string name="mcp_oauth_metadata_url">AS Metadata URL 覆盖（可选）</string>
+    <string name="mcp_oauth_authorized_toast">%1$s OAuth 授权成功</string>
+    <string name="mcp_oauth_reauth_reason_banner">授权已失效或权限不足（%1$s），请重新授权以继续使用。</string>
 </resources>

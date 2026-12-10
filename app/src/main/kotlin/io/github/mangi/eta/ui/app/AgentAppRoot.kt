@@ -765,14 +765,8 @@ fun AgentAppRoot(
                     entry<AppRoute.AppAccessSettings>(swipeDismiss = activeSwipeDismiss) {
                         io.github.icexxl.etax.enhance.ui.AppAccessSettingsScreen(onBack = { popRoute() })
                     }
-                    entry<AppRoute.ModelGroups>(swipeDismiss = activeSwipeDismiss) {
-                        io.github.icexxl.etax.enhance.ui.ModelGroupsScreen(onBack = { popRoute() })
-                    }
                     entry<AppRoute.TokenUsage>(swipeDismiss = activeSwipeDismiss) {
                         io.github.icexxl.etax.enhance.ui.TokenUsageScreen(onBack = { popRoute() })
-                    }
-                    entry<AppRoute.NetProxySettings>(swipeDismiss = activeSwipeDismiss) {
-                        io.github.icexxl.etax.enhance.ui.NetProxySettingsScreen(onBack = { popRoute() })
                     }
                     entry<AppRoute.Characters>(swipeDismiss = activeSwipeDismiss) {
                         LaunchedEffect(Unit) {
@@ -1038,6 +1032,13 @@ fun AgentAppRoot(
                     entry<AppRoute.McpServers>(swipeDismiss = activeSwipeDismiss) {
                         McpServersScreen(
                             onNavigate = { route -> pushRoute(route) },
+                            onBack = ::popRoute,
+                        )
+                    }
+                    entry<AppRoute.McpCatalog>(swipeDismiss = activeSwipeDismiss) {
+                        io.github.icexxl.etax.enhance.mcp.ui.McpCatalogScreen(
+                            onNavigate = { route -> pushRoute(route) },
+                            onImported = { serverId -> navigator.replace(AppRoute.McpServerDetail(serverId)) },
                             onBack = ::popRoute,
                         )
                     }

@@ -130,8 +130,6 @@ internal class VerifiedArtifactDownloader(
 
         fun defaultHttpClient(): OkHttpClient =
             OkHttpClient.Builder()
-                .proxySelector(io.github.icexxl.etax.enhance.net.NetProxyManager.proxySelector)
-                .proxyAuthenticator(io.github.icexxl.etax.enhance.net.NetProxyManager.proxyAuthenticator)
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .callTimeout(10, TimeUnit.MINUTES)

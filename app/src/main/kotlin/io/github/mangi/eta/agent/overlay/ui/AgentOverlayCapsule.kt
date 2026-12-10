@@ -441,6 +441,17 @@ private fun OverlayConfirmationSection(
     confirmation: PendingConfirmationUi,
     onConfirm: (String, Boolean) -> Unit,
 ) {
+    if (confirmation.category == "mcp") {
+        io.github.icexxl.etax.enhance.mcp.ui.McpOverlayApprovalSection(
+            requestId = confirmation.requestId,
+            actionSummary = confirmation.actionSummary,
+            reason = confirmation.reason,
+            riskLevel = confirmation.riskLevel,
+            detailsJson = confirmation.detailsJson,
+            onConfirm = onConfirm,
+        )
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()

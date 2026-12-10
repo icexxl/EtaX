@@ -12,9 +12,6 @@ import io.github.mangi.eta.data.db.ProviderModelEntity
 import io.github.mangi.eta.data.db.ProviderWithModelsSeed
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.model.ProviderAuthModes
-import io.github.icexxl.etax.enhance.model.LightweightRoutingConfig
-import io.github.icexxl.etax.enhance.model.ModelGroup
-import io.github.icexxl.etax.enhance.model.ModelGroupRepository
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
@@ -54,9 +51,6 @@ internal data class EtaBackupDocument(
     val conversationState: ConversationStateEntity? = null,
     val memoryMd: String = "",
     val roleplay: CharacterBackupData? = null,
-    val modelGroups: List<ModelGroup> = emptyList(),
-    val activeModelGroupId: String? = null,
-    val lightweightRouting: LightweightRoutingConfig? = null,
 ) {
     companion object {
         const val FORMAT = "eta-backup"
@@ -140,10 +134,6 @@ internal object EtaBackupRepository {
                     phase = "export_roleplay"
                     val roleplay = CharacterBackupTransfer.snapshot(appContext, boundAvatars)
                     writer.value("roleplay", CharacterBackupData.serializer().nullable, roleplay)
-                    val modelGroupState = ModelGroupRepository.current()
-                    writer.value("modelGroups", ListSerializer(ModelGroup.serializer()), modelGroupState.groups)
-                    writer.value("activeModelGroupId", String.serializer().nullable, modelGroupState.activeGroupId)
-                    writer.value("lightweightRouting", LightweightRoutingConfig.serializer().nullable, modelGroupState.lightweightRouting)
                     EtaBackupSummary(providers.size, providers.sumOf { it.models.size }, conversationCount,
                         messageCount, memory.toByteArray(Charsets.UTF_8).size, roleplay.characters.size)
                 }
@@ -263,11 +253,6 @@ internal object EtaBackupRepository {
                         phase = "restore_settings"
                         SettingsDataStore.setSelection(document.selectedProviderId, document.selectedModelId)
                         SettingsDataStore.setOfficialModelCatalogRevision(document.catalogRevision)
-                        ModelGroupRepository.replaceAll(
-                            groups = document.modelGroups,
-                            activeGroupId = document.activeModelGroupId,
-                            lightweightRouting = document.lightweightRouting,
-                        )
                         ProviderRepository.ensureBuiltInsMerged()
                         ProviderRepository.repairSelection()
                     } catch (failure: Exception) {

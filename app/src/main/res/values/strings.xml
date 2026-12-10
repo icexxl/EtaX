@@ -1576,20 +1576,6 @@
   <string name="tool_enable_tool_group">Enable tool group</string>
   <string name="settings_progressive_tools_title">Progressive tool loading</string>
   <string name="settings_progressive_tools_summary">Start with core tools and expand GUI, browser, or terminal groups on demand</string>
-  <string name="route_model_groups">Model Groups &amp; Routing</string>
-  <string name="settings_model_groups_summary">Configure failover backup chains and lightweight routing models</string>
-  <string name="model_groups_section_title">Failover Model Groups</string>
-  <string name="model_groups_empty_title">No model groups yet</string>
-  <string name="model_groups_empty_summary">Create a group with backup models to auto-switch on API errors</string>
-  <string name="model_groups_add">Add group</string>
-  <string name="model_groups_active_badge">Active failover</string>
-  <string name="model_groups_lightweight_title">Lightweight Routing</string>
-  <string name="model_groups_lightweight_toggle">Enable lightweight model routing</string>
-  <string name="model_groups_lightweight_summary">Use faster, lower-cost models for titles, compaction, and subagents when specific overrides are unset</string>
-  <string name="model_groups_role_title">Title generation</string>
-  <string name="model_groups_role_compaction">Context compaction (isolated)</string>
-  <string name="model_groups_role_subagent">Subagents</string>
-  <string name="model_groups_follow_main">Follow main / per-feature setting</string>
   <string name="route_token_usage">Token Usage &amp; Latency</string>
   <string name="settings_token_usage_summary">Daily usage across chat, subagents, OpenClaw, and step timings</string>
   <string name="token_usage_tab_overview">Overview</string>
@@ -1599,16 +1585,4 @@
   <string name="token_usage_clear_confirm">Reset all recorded token usage and step latency statistics?</string>
   <string name="token_usage_empty_title">No usage recorded yet</string>
   <string name="token_usage_empty_summary">Chat, title, compaction, speech, subagents, and OpenClaw usage will appear here</string>
-  <string name="route_net_proxy">Network Proxy</string>
-  <string name="settings_net_proxy_summary">Unified HTTP/SOCKS proxy for AI requests, WebView, and Linux terminal</string>
-  <string name="net_proxy_enable_title">Enable global proxy</string>
-  <string name="net_proxy_enable_summary">Route model calls, WebView, updates, and PRoot/Chroot via encrypted proxy</string>
-  <string name="net_proxy_type">Protocol</string>
-  <string name="net_proxy_host">Host</string>
-  <string name="net_proxy_port">Port</string>
-  <string name="net_proxy_username">Username (optional)</string>
-  <string name="net_proxy_password">Password (optional)</string>
-  <string name="net_proxy_bypass">Bypass hosts</string>
-  <string name="net_proxy_save">Save proxy</string>
-  <string name="net_proxy_test">Test connectivity</string>
 </resources>

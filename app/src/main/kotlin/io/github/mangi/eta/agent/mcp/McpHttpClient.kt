@@ -1,5 +1,8 @@
 package io.github.mangi.eta.agent.mcp
 
+import io.github.icexxl.etax.enhance.mcp.McpAuthMaterial
+import io.github.icexxl.etax.enhance.mcp.McpAuthResolver
+import io.github.icexxl.etax.enhance.mcp.StaticMcpAuthResolver
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
 import io.github.mangi.eta.core.AppStrings
@@ -12,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -22,8 +26,13 @@ import org.json.JSONObject
 
 internal class McpHttpClient(
     private val server: McpServerSetting,
-    private val bearerToken: String?,
+    private val authResolver: McpAuthResolver,
+    private val httpClient: OkHttpClient = AgentHttpClient.client,
 ) : AutoCloseable {
+    constructor(
+        server: McpServerSetting,
+        bearerToken: String?,
+    ) : this(server, StaticMcpAuthResolver.from(server, bearerToken))
     data class Discovery(
         val protocolVersion: String,
         val tools: List<McpToolDefinition>,
@@ -317,31 +326,33 @@ internal class McpHttpClient(
             .put("id", id)
             .put("method", method)
             .put("params", decoratedParams)
-        val httpRequest = Request.Builder()
-            .url(endpoint)
-            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .header("Accept", "application/json, text/event-stream")
-            .header(HEADER_PROTOCOL_VERSION, protocolVersion)
-            .header(HEADER_METHOD, method)
-            .apply {
-                name?.let {
-                    header(
-                        HEADER_NAME,
-                        if (protocolVersion == McpProtocolMode.LATEST) {
-                            encodeMcpHeaderValue(it)
-                        } else {
-                            it
-                        },
-                    )
+        val rawBody = body.toString()
+        return execute(expectsBody = true, expectedId = id) { authMaterial ->
+            Request.Builder()
+                .url(authMaterial.authorizedUrl(endpoint))
+                .post(rawBody.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json, text/event-stream")
+                .header(HEADER_PROTOCOL_VERSION, protocolVersion)
+                .header(HEADER_METHOD, method)
+                .apply {
+                    name?.let {
+                        header(
+                            HEADER_NAME,
+                            if (protocolVersion == McpProtocolMode.LATEST) {
+                                encodeMcpHeaderValue(it)
+                            } else {
+                                it
+                            },
+                        )
+                    }
+                    sessionId?.let { header(HEADER_SESSION_ID, it) }
+                    additionalHeaders.forEach { (headerName, headerValue) ->
+                        header(headerName, headerValue)
+                    }
+                    authMaterial.applyHeader(this)
                 }
-                sessionId?.let { header(HEADER_SESSION_ID, it) }
-                additionalHeaders.forEach { (headerName, headerValue) ->
-                    header(headerName, headerValue)
-                }
-            }
-            .applyAuthorization()
-            .build()
-        return execute(httpRequest, expectsBody = true, expectedId = id)
+                .build()
+        }
     }
 
     private fun notification(
@@ -349,77 +360,102 @@ internal class McpHttpClient(
         protocolVersion: String,
         sessionId: String?,
     ) {
-        val body = JSONObject()
+        val rawBody = JSONObject()
             .put("jsonrpc", "2.0")
             .put("method", method)
             .put("params", JSONObject())
-        val httpRequest = Request.Builder()
-            .url(endpoint)
-            .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
-            .header("Accept", "application/json, text/event-stream")
-            .header(HEADER_PROTOCOL_VERSION, protocolVersion)
-            .header(HEADER_METHOD, method)
-            .apply { sessionId?.let { header(HEADER_SESSION_ID, it) } }
-            .applyAuthorization()
-            .build()
-        execute(httpRequest, expectsBody = false, expectedId = null)
+            .toString()
+        execute(expectsBody = false, expectedId = null) { authMaterial ->
+            Request.Builder()
+                .url(authMaterial.authorizedUrl(endpoint))
+                .post(rawBody.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Accept", "application/json, text/event-stream")
+                .header(HEADER_PROTOCOL_VERSION, protocolVersion)
+                .header(HEADER_METHOD, method)
+                .apply {
+                    sessionId?.let { header(HEADER_SESSION_ID, it) }
+                    authMaterial.applyHeader(this)
+                }
+                .build()
+        }
     }
 
     private fun execute(
-        request: Request,
         expectsBody: Boolean,
         expectedId: Long?,
+        buildRequest: (McpAuthMaterial) -> Request,
     ): WireResponse {
-        val call = AgentHttpClient.client.newCall(request)
-        synchronized(lifecycleLock) {
-            check(!closed) { AppStrings.get(R.string.mcp_err_client_closed, "MCP 客户端已关闭") }
-            check(activeCall == null) { AppStrings.get(R.string.mcp_err_client_busy, "MCP 客户端正在执行其他请求") }
-            activeCall = call
-        }
-        try {
-            call.execute().use { response ->
-                val sessionId = response.header(HEADER_SESSION_ID)
-                if (response.isSuccessful && !expectsBody) return WireResponse(null, sessionId)
-                val json = if (response.isSuccessful) {
-                    response.readWireJson(expectedId)
-                } else {
-                    runCatching { response.readWireJson(expectedId) }.getOrNull()
-                }
-                if (!response.isSuccessful) {
-                    throw McpHttpStatusException(
-                        code = response.code,
-                        safeMessage = response.safeErrorSummary(),
-                        jsonRpcCode = json?.optJSONObject("error")?.optInt("code"),
-                    )
-                }
-                if (json == null) throw IOException(AppStrings.get(R.string.mcp_err_body_empty, "MCP 响应正文为空"))
-                if (expectedId != null && json.opt("id")?.toString() != expectedId.toString()) {
-                    throw IOException(AppStrings.get(R.string.mcp_err_id_mismatch, "MCP 响应 id 不匹配"))
-                }
-                json.optJSONObject("error")?.let { error ->
-                    throw McpJsonRpcException(
-                        code = error.optInt("code"),
-                        safeMessage = error.optString("message").take(MAX_ERROR_CHARS),
-                    )
-                }
-                return WireResponse(json, sessionId)
-            }
-        } finally {
+        var retriedAfterUnauthorized = false
+        while (true) {
+            val authMaterial = authResolver.resolve()
+            val call = httpClient.newCall(buildRequest(authMaterial))
             synchronized(lifecycleLock) {
-                if (activeCall === call) activeCall = null
+                check(!closed) { AppStrings.get(R.string.mcp_err_client_closed, "MCP 客户端已关闭") }
+                check(activeCall == null) { AppStrings.get(R.string.mcp_err_client_busy, "MCP 客户端正在执行其他请求") }
+                activeCall = call
             }
+            var shouldRetryUnauthorized = false
+            try {
+                call.execute().use { response ->
+                    val sessionId = response.header(HEADER_SESSION_ID)
+                    if (response.isSuccessful && !expectsBody) return WireResponse(null, sessionId)
+                    if (response.code == 401 && !retriedAfterUnauthorized) {
+                        val wwwAuth = response.header("WWW-Authenticate")
+                        if (authResolver.onUnauthorized(authMaterial, wwwAuth)) {
+                            retriedAfterUnauthorized = true
+                            shouldRetryUnauthorized = true
+                            return@use
+                        }
+                    }
+                    val json = if (response.isSuccessful) {
+                        response.readWireJson(expectedId)
+                    } else {
+                        runCatching { response.readWireJson(expectedId) }.getOrNull()
+                    }
+                    if (!response.isSuccessful) {
+                        val wwwAuth = response.header("WWW-Authenticate")
+                        if (response.code == 403) {
+                            authResolver.onForbidden(wwwAuth)
+                        }
+                        throw McpHttpStatusException(
+                            code = response.code,
+                            safeMessage = response.safeErrorSummary(),
+                            jsonRpcCode = json?.optJSONObject("error")?.optInt("code"),
+                            wwwAuthenticate = wwwAuth,
+                        )
+                    }
+                    if (json == null) throw IOException(AppStrings.get(R.string.mcp_err_body_empty, "MCP 响应正文为空"))
+                    if (expectedId != null && json.opt("id")?.toString() != expectedId.toString()) {
+                        throw IOException(AppStrings.get(R.string.mcp_err_id_mismatch, "MCP 响应 id 不匹配"))
+                    }
+                    json.optJSONObject("error")?.let { error ->
+                        throw McpJsonRpcException(
+                            code = error.optInt("code"),
+                            safeMessage = error.optString("message").take(MAX_ERROR_CHARS),
+                        )
+                    }
+                    return WireResponse(json, sessionId)
+                }
+            } finally {
+                synchronized(lifecycleLock) {
+                    if (activeCall === call) activeCall = null
+                }
+            }
+            if (!shouldRetryUnauthorized) break
         }
+        error(AppStrings.get(R.string.mcp_err_tool_empty, "MCP 工具返回为空"))
     }
 
     private fun releaseLegacySession(sessionId: String, protocolVersion: String) {
+        val authMaterial = runCatching { authResolver.resolve() }.getOrDefault(McpAuthMaterial.None)
         val request = Request.Builder()
-            .url(endpoint)
+            .url(authMaterial.authorizedUrl(endpoint))
             .delete()
             .header(HEADER_PROTOCOL_VERSION, protocolVersion)
             .header(HEADER_SESSION_ID, sessionId)
-            .applyAuthorization()
+            .apply { authMaterial.applyHeader(this) }
             .build()
-        AgentHttpClient.client.newCall(request).enqueue(
+        httpClient.newCall(request).enqueue(
             object : Callback {
                 override fun onFailure(call: Call, e: IOException) = Unit
 
@@ -430,9 +466,14 @@ internal class McpHttpClient(
         )
     }
 
-    private fun Request.Builder.applyAuthorization(): Request.Builder = apply {
-        bearerToken?.trim()?.takeIf { it.isNotBlank() }?.let { token ->
-            header("Authorization", "Bearer $token")
+    private fun McpAuthMaterial.authorizedUrl(base: okhttp3.HttpUrl): okhttp3.HttpUrl = when (this) {
+        is McpAuthMaterial.Query -> base.newBuilder().setQueryParameter(name, value).build()
+        else -> base
+    }
+
+    private fun McpAuthMaterial.applyHeader(builder: Request.Builder) {
+        if (this is McpAuthMaterial.Header) {
+            builder.header(name, value)
         }
     }
 
@@ -548,6 +589,7 @@ internal class McpHttpStatusException(
     val code: Int,
     safeMessage: String,
     val jsonRpcCode: Int? = null,
+    val wwwAuthenticate: String? = null,
 ) : IOException(AppStrings.get(R.string.mcp_err_http_status, "MCP 请求失败：HTTP %1\$d %2\$s", code, safeMessage.take(200)))
 
 internal class McpJsonRpcException(

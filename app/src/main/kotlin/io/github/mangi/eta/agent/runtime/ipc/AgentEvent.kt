@@ -187,9 +187,14 @@ internal sealed interface AgentEvent {
         val reason: String,
         val packageName: String = "",
         val nodeText: String = "",
+        val category: String = "gui",
+        val riskLevel: String = "",
+        val detailsJson: String = "",
     ) : AgentEvent {
         override fun toLogLine(): String =
-            "confirmation_requested request_id=${requestId.toSafeLogToken()}, pkg=${packageName.toSafeLogToken()}"
+            "confirmation_requested request_id=${requestId.toSafeLogToken()}, " +
+                "category=${category.toSafeLogToken()}, risk_level=${riskLevel.toSafeLogToken()}, " +
+                "pkg=${packageName.toSafeLogToken()}"
     }
 
     data class ConfirmationResolved(
@@ -198,16 +203,6 @@ internal sealed interface AgentEvent {
     ) : AgentEvent {
         override fun toLogLine(): String =
             "confirmation_resolved request_id=${requestId.toSafeLogToken()}, approved=$approved"
-    }
-
-    data class ModelFailoverSwitched(
-        val round: Int,
-        val fromModel: String,
-        val toModel: String,
-        val reason: String,
-    ) : AgentEvent {
-        override fun toLogLine(): String =
-            "model_failover_switched round=$round, from=${fromModel.toSafeLogToken()}, to=${toModel.toSafeLogToken()}"
     }
 
     data class ToolStarted(

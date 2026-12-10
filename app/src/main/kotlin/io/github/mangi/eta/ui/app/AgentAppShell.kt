@@ -478,9 +478,7 @@ private fun TopBarOverflowMenu(
 private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.Home, is AppRoute.OpenClaw, is AppRoute.VirtualScreen, is AppRoute.Browser -> ""
     is AppRoute.AppAccessSettings -> stringResource(R.string.route_app_access)
-    is AppRoute.ModelGroups -> stringResource(R.string.route_model_groups)
     is AppRoute.TokenUsage -> stringResource(R.string.route_token_usage)
-    is AppRoute.NetProxySettings -> stringResource(R.string.route_net_proxy)
     is AppRoute.Terminal -> stringResource(R.string.route_terminal)
     is AppRoute.Tools -> stringResource(R.string.route_tools)
     is AppRoute.WebToolsSettings -> stringResource(R.string.web_tools_settings_title)
@@ -518,6 +516,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.CommunityCatalog -> stringResource(R.string.catalog_i18n_title)
     is AppRoute.CommunityCatalogProvider -> stringResource(R.string.catalog_i18n_select_models)
     is AppRoute.McpServers -> stringResource(R.string.route_mcp_servers)
+    is AppRoute.McpCatalog -> stringResource(R.string.route_mcp_catalog)
     is AppRoute.McpServerDetail -> stringResource(R.string.route_mcp_server_detail)
     is AppRoute.ModelProviderDetail -> stringResource(R.string.route_provider_details)
     is AppRoute.ModelProviderNew -> stringResource(R.string.route_new_provider)

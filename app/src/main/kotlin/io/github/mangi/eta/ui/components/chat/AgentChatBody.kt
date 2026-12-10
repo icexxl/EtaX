@@ -1378,6 +1378,17 @@ private fun ChatConfirmationCard(
     confirmation: PendingConfirmationChatUi,
     onRespond: (String, Boolean) -> Unit,
 ) {
+    if (confirmation.category == "mcp") {
+        io.github.icexxl.etax.enhance.mcp.ui.McpChatApprovalCard(
+            requestId = confirmation.requestId,
+            actionSummary = confirmation.actionSummary,
+            reason = confirmation.reason,
+            riskLevel = confirmation.riskLevel,
+            detailsJson = confirmation.detailsJson,
+            onRespond = onRespond,
+        )
+        return
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier

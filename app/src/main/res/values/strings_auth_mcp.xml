@@ -47,4 +47,75 @@
     <string name="mcp_err_http_status">MCP request failed: HTTP %1$d %2$s</string>
     <string name="mcp_err_protocol_code">MCP protocol error: code=%1$d %2$s</string>
     <string name="mcp_err_invalid_url">Invalid MCP URL.</string>
+
+    <string name="route_mcp_catalog">Connector Catalog</string>
+    <string name="settings_mcp_approval_title">MCP action approval</string>
+    <string name="settings_mcp_approval_summary">Require confirmation before external write, transaction, or destructive MCP tools; unattended runs fail closed</string>
+
+    <string name="mcp_catalog_action">Catalog</string>
+    <string name="mcp_catalog_browse">Browse catalog</string>
+    <string name="mcp_catalog_manual_add">Add manually</string>
+    <string name="mcp_catalog_search">Search connectors by name or capability…</string>
+    <string name="mcp_catalog_added_badge">Added</string>
+    <string name="mcp_catalog_cat_all">Featured</string>
+    <string name="mcp_catalog_cat_productivity">Productivity</string>
+    <string name="mcp_catalog_cat_life_travel">Life &amp; Travel</string>
+    <string name="mcp_catalog_cat_notes">Notes</string>
+    <string name="mcp_catalog_cat_design_storage">Design &amp; Storage</string>
+    <string name="mcp_catalog_region_cn">CN</string>
+    <string name="mcp_catalog_region_global">Global</string>
+    <string name="mcp_catalog_open_console">Open developer console</string>
+    <string name="mcp_catalog_guide_title">Setup guide</string>
+    <string name="mcp_catalog_connect_import">Connect &amp; import</string>
+    <string name="mcp_catalog_transaction_notice">This connector includes transaction actions that always require explicit confirmation.</string>
+
+    <string name="mcp_auth_type_label">Authentication</string>
+    <string name="mcp_auth_type_none">None</string>
+    <string name="mcp_auth_type_bearer">Bearer Token</string>
+    <string name="mcp_auth_type_api_key">API Key (Query / Header)</string>
+    <string name="mcp_auth_type_oauth2">OAuth 2.1</string>
+    <string name="mcp_auth_placement_label">Placement</string>
+    <string name="mcp_auth_placement_header">HTTP Header</string>
+    <string name="mcp_auth_placement_query">URL Query parameter</string>
+    <string name="mcp_auth_param_name">Parameter name</string>
+    <string name="mcp_auth_value_prefix">Value prefix (optional)</string>
+    <string name="mcp_auth_secret_input">API Key / Token</string>
+    <string name="mcp_auth_summary_none">No authentication</string>
+    <string name="mcp_auth_summary_bearer">Bearer Token configured</string>
+    <string name="mcp_auth_summary_api_key_query">API Key (Query: %1$s)</string>
+    <string name="mcp_auth_summary_api_key_header">API Key (Header: %1$s)</string>
+    <string name="mcp_auth_summary_oauth_connected">OAuth 2.1 authorized</string>
+    <string name="mcp_auth_summary_oauth_reauth">OAuth re-authorization required</string>
+    <string name="mcp_auth_summary_oauth_unauth">OAuth not authorized</string>
+    <string name="mcp_url_query_key_warning">The URL appears to contain a secret parameter. Use API Key (Query) mode so credentials stay encrypted.</string>
+
+    <string name="mcp_approval_title_high">High-risk MCP confirmation</string>
+    <string name="mcp_approval_title_write">External MCP action confirmation</string>
+    <string name="mcp_approval_risk_destructive">Destructive</string>
+    <string name="mcp_approval_risk_guard">Transaction</string>
+    <string name="mcp_approval_risk_write">Write</string>
+    <string name="mcp_approval_risk_open_world">External</string>
+    <string name="mcp_approval_risk_manual">Always confirm</string>
+    <string name="mcp_approval_tech_details">Technical details</string>
+    <string name="mcp_approval_policy_auto_confirm">Auto (confirm)</string>
+    <string name="mcp_approval_policy_auto_allow">Auto (allow)</string>
+    <string name="mcp_approval_policy_always">Always confirm</string>
+    <string name="mcp_approval_policy_never">Skip confirm</string>
+
+    <string name="mcp_oauth_authorize">Authorize in browser</string>
+    <string name="mcp_oauth_reauthorize">Re-authorize</string>
+    <string name="mcp_oauth_disconnect">Sign out</string>
+    <string name="mcp_oauth_waiting_title">Waiting for browser authorization…</string>
+    <string name="mcp_oauth_waiting_hint">If the browser does not return automatically, copy the 127.0.0.1 callback URL and paste it below:</string>
+    <string name="mcp_oauth_reopen_browser">Re-open browser</string>
+    <string name="mcp_oauth_manual_url_label">Paste callback URL</string>
+    <string name="mcp_oauth_manual_submit">Submit callback</string>
+    <string name="mcp_oauth_cancel">Cancel</string>
+    <string name="mcp_oauth_advanced_options">Advanced OAuth options</string>
+    <string name="mcp_oauth_client_id">Pre-registered Client ID (optional)</string>
+    <string name="mcp_oauth_scope">Custom scopes (space-separated, optional)</string>
+    <string name="mcp_oauth_callback_port">Callback port (0 = random)</string>
+    <string name="mcp_oauth_metadata_url">AS Metadata URL override (optional)</string>
+    <string name="mcp_oauth_authorized_toast">%1$s authorized via OAuth</string>
+    <string name="mcp_oauth_reauth_reason_banner">Authorization expired or insufficient (%1$s). Re-authorize to continue.</string>
 </resources>
