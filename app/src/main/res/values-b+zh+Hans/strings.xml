@@ -304,6 +304,7 @@
   <string name="time_now">现在</string>
   <string name="conversation_section_pinned">置顶</string>
   <string name="conversation_section_today">今天</string>
+  <string name="conversation_section_older_than_week">一周以前</string>
   <string name="conversation_dock_models">模型</string>
   <string name="conversation_preview_reasoning">EtaX 正在思考</string>
   <string name="conversation_preview_tool_call">调用工具：%1$s</string>

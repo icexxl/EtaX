@@ -62,10 +62,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -568,6 +571,9 @@ internal fun AgentConversationMessages(
     val coroutineScope = rememberCoroutineScope()
     var expandSuppressVersion by remember { mutableIntStateOf(0) }
     var suppressAutoReanchor by remember { mutableStateOf(false) }
+    var userScrolledTowardBottom by remember { mutableStateOf(false) }
+    val currentKeepBottomAnchored by rememberUpdatedState(keepBottomAnchored)
+    val currentOnBottomAnchorChanged by rememberUpdatedState(onBottomAnchorChanged)
 
     LaunchedEffect(expandSuppressVersion) {
         if (expandSuppressVersion == 0) return@LaunchedEffect
@@ -579,9 +585,14 @@ internal fun AgentConversationMessages(
     val onExpandItem = remember(onBottomAnchorChanged) {
         {
             suppressAutoReanchor = true
+            userScrolledTowardBottom = false
             expandSuppressVersion += 1
             onBottomAnchorChanged(false)
         }
+    }
+
+    val isScrollInProgress by remember(scrollState) {
+        derivedStateOf { scrollState.isScrollInProgress }
     }
 
     LaunchedEffect(
@@ -590,6 +601,8 @@ internal fun AgentConversationMessages(
         isAtBottom,
         keepBottomAnchored,
         suppressAutoReanchor,
+        userScrolledTowardBottom,
+        isScrollInProgress,
     ) {
         if (!isListMeasured) return@LaunchedEffect
         val next = resolveKeepBottomAnchored(
@@ -597,9 +610,14 @@ internal fun AgentConversationMessages(
             isUserDragging = isUserDragging,
             isAtBottom = isAtBottom,
             suppressAutoReanchor = suppressAutoReanchor,
+            allowNonDragReanchor = userScrolledTowardBottom,
         )
         if (next != keepBottomAnchored) {
             onBottomAnchorChanged(next)
+            if (next) userScrolledTowardBottom = false
+        }
+        if (!isUserDragging && !isScrollInProgress) {
+            userScrolledTowardBottom = false
         }
     }
 
@@ -616,6 +634,41 @@ internal fun AgentConversationMessages(
         }
     }
     var isBottomSettling by remember { mutableStateOf(isStreaming) }
+
+    val scrollAnchorConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y > 0f) {
+                        // 用户手指下滑（向上翻阅长回复）→ 立刻解除跟底与收尾追底，避免快速轻划未脱离跟底
+                        userScrolledTowardBottom = false
+                        isBottomSettling = false
+                        if (currentKeepBottomAnchored) {
+                            currentOnBottomAnchorChanged(false)
+                        }
+                    } else if (available.y < 0f) {
+                        userScrolledTowardBottom = true
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.SideEffect) {
+                    if (consumed.y > 0f) {
+                        userScrolledTowardBottom = false
+                        isBottomSettling = false
+                        if (currentKeepBottomAnchored) {
+                            currentOnBottomAnchorChanged(false)
+                        }
+                    } else if (consumed.y < 0f) {
+                        userScrolledTowardBottom = true
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     LaunchedEffect(isStreaming, isTailRendering, keepBottomAnchored, isUserDragging) {
         if (!keepBottomAnchored || isUserDragging) {
@@ -792,6 +845,7 @@ internal fun AgentConversationMessages(
                     .fillMaxSize()
                     .captureGlassBackdrop(messagesBackdrop)
                     .scrollEndHaptic()
+                    .nestedScroll(scrollAnchorConnection)
                     .nestedScroll(historyPaging.scrollConnection)
                     .overScrollVertical(),
                 contentPadding = PaddingValues(
@@ -1173,10 +1227,11 @@ internal fun resolveKeepBottomAnchored(
     isUserDragging: Boolean,
     isAtBottom: Boolean,
     suppressAutoReanchor: Boolean = false,
+    allowNonDragReanchor: Boolean = true,
 ): Boolean = when {
     isUserDragging -> isAtBottom
     suppressAutoReanchor -> current
-    isAtBottom -> true
+    isAtBottom && allowNonDragReanchor -> true
     else -> current
 }
 

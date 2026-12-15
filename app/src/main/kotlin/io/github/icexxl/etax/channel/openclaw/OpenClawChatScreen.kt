@@ -24,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -85,13 +87,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -158,6 +166,8 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassPopupSizing
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
@@ -249,12 +259,14 @@ internal fun OpenClawChatScreen(
                     val thumb = if (detectedMime.startsWith("image/") || OpenClawMedia.isImage(name)) {
                         withContext(Dispatchers.IO) { decodeThumbnailBitmap(bytes) }
                     } else null
+                    val cachedFile = OpenClawMedia.saveLocalAttachment(context, name, bytes)
                     staged.add(
                         OpenClawPendingAttachment(
                             name = name,
                             mime = detectedMime,
                             bytes = bytes,
                             previewBitmap = thumb,
+                            localPath = cachedFile?.absolutePath,
                         ),
                     )
                 }
@@ -302,12 +314,14 @@ internal fun OpenClawChatScreen(
                 }
                 if (bytes != null && bytes.size <= MAX_ATTACHMENT_BYTES && currentSession.value == selectedSession) {
                     val thumb = withContext(Dispatchers.IO) { decodeThumbnailBitmap(bytes) }
+                    val cachedFile = OpenClawMedia.saveLocalAttachment(context, file.name, bytes)
                     pendingAttachments = (
                         pendingAttachments + OpenClawPendingAttachment(
                             name = file.name,
                             mime = "image/jpeg",
                             bytes = bytes,
                             previewBitmap = thumb,
+                            localPath = cachedFile?.absolutePath,
                         )
                         ).take(MAX_PENDING_ATTACHMENTS)
                 }
@@ -354,7 +368,7 @@ internal fun OpenClawChatScreen(
     }
     val lastMessageId = state.messages.lastOrNull()?.id
     var previousLastMessageId by remember { mutableStateOf<String?>(null) }
-    val hasLivePreview = state.liveActive &&
+    val hasLivePreview = (state.liveActive || state.liveFinishing) &&
         (state.liveText.isNotBlank() || state.liveReasoning.isNotBlank() || state.liveTools.isNotEmpty() || state.liveCompacting)
     val density = LocalDensity.current
     val densityScale = density.density
@@ -363,40 +377,80 @@ internal fun OpenClawChatScreen(
     val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
     var keepBottomAnchored by remember { mutableStateOf(true) }
     var isAtBottom by remember { mutableStateOf(true) }
+    var userScrolledTowardBottom by remember { mutableStateOf(false) }
+    val liveStreamMarkdownState = remember(state.currentSessionKey) { StreamingMarkdownState() }
+    val scrollAnchorConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y > 0f) {
+                        // 用户手指下滑（向上翻阅长回复/历史）→ 立即解除跟底
+                        keepBottomAnchored = false
+                        userScrolledTowardBottom = false
+                    } else if (available.y < 0f) {
+                        userScrolledTowardBottom = true
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.SideEffect) {
+                    if (consumed.y > 0f) {
+                        keepBottomAnchored = false
+                        userScrolledTowardBottom = false
+                    } else if (consumed.y < 0f) {
+                        userScrolledTowardBottom = true
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     LaunchedEffect(state.currentSessionKey) {
         previousLastMessageId = null
         keepBottomAnchored = true
         isAtBottom = true
+        userScrolledTowardBottom = false
     }
 
-    // 追踪用户手动上滑/回底：上滑查看历史时暂停自动跟底，滑回底部附近后恢复跟底。
+    // 追踪用户手动上滑/回底：只有用户主动向下滚动到底部时才重新锚定，
+    // 禁止因流式结束/布局收缩导致 nearBottom 短暂变 true 时静默重新跟底。
     LaunchedEffect(listState) {
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
             val sentinel = layoutInfo.visibleItemsInfo.firstOrNull { it.key == OPENCLAW_BOTTOM_SENTINEL_KEY }
             val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
-            val nearBottom = sentinel != null && (sentinel.offset + sentinel.size) <= viewportEnd + (28f * densityScale)
-            isUserDragging to nearBottom
+            val nearBottom = sentinel != null && (sentinel.offset + sentinel.size) <= viewportEnd + (12f * densityScale)
+            Triple(isUserDragging, nearBottom, listState.isScrollInProgress)
         }
             .distinctUntilChanged()
-            .collect { (dragging, nearBottom) ->
+            .collect { (dragging, nearBottom, scrolling) ->
                 isAtBottom = nearBottom
                 if (dragging) {
-                    keepBottomAnchored = nearBottom
-                } else if (nearBottom && !keepBottomAnchored) {
+                    if (!nearBottom) {
+                        keepBottomAnchored = false
+                    } else if (userScrolledTowardBottom) {
+                        keepBottomAnchored = true
+                    }
+                } else if (nearBottom && !keepBottomAnchored && userScrolledTowardBottom) {
                     keepBottomAnchored = true
+                    userScrolledTowardBottom = false
+                }
+                if (!dragging && !scrolling) {
+                    userScrolledTowardBottom = false
                 }
             }
     }
 
-    // 新消息到来或首次进入会话时定位到最底部哨兵（而非长消息顶部）；加载更早历史不拉回底部。
+    // 新消息到来或首次进入会话时定位到最底部哨兵；用户已上翻阅读（keepBottomAnchored == false）时绝不拉回底部。
     LaunchedEffect(lastMessageId) {
         val latest = lastMessageId ?: return@LaunchedEffect
         if (latest == previousLastMessageId) return@LaunchedEffect
         val isInitial = previousLastMessageId == null
         previousLastMessageId = latest
-        if (isInitial || keepBottomAnchored) {
+        if (isInitial || (keepBottomAnchored && !isUserDragging)) {
             keepBottomAnchored = true
             val total = listState.layoutInfo.totalItemsCount
             if (total > 0) {
@@ -532,7 +586,8 @@ internal fun OpenClawChatScreen(
             state.messages.mapIndexedNotNull { idx, msg ->
                 val hit = msg.text.contains(searchQuery, ignoreCase = true) ||
                     msg.reasoning?.contains(searchQuery, ignoreCase = true) == true ||
-                    msg.mediaName?.contains(searchQuery, ignoreCase = true) == true
+                    msg.mediaName?.contains(searchQuery, ignoreCase = true) == true ||
+                    msg.resolvedAttachments().any { it.name.contains(searchQuery, ignoreCase = true) }
                 if (hit) idx else null
             }
         }
@@ -555,7 +610,12 @@ internal fun OpenClawChatScreen(
         val attachments = latestPendingAttachments.value
         if (attachments.isNotEmpty()) {
             val uploadItems = attachments.map {
-                OpenClawUploadItem(name = it.name, mime = it.mime, bytes = it.bytes)
+                OpenClawUploadItem(
+                    name = it.name,
+                    mime = it.mime,
+                    bytes = it.bytes,
+                    localPath = it.localPath,
+                )
             }
             if (store.uploadFiles(uploadItems, body)) {
                 keepBottomAnchored = true
@@ -621,7 +681,8 @@ internal fun OpenClawChatScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .captureGlassBackdrop(chatBackdrop),
+                .captureGlassBackdrop(chatBackdrop)
+                .nestedScroll(scrollAnchorConnection),
             contentPadding = PaddingValues(
                 top = topInset + if (searchOpen) 62.dp else 10.dp,
                 bottom = composerHeight + 24.dp,
@@ -686,6 +747,7 @@ internal fun OpenClawChatScreen(
                         configProvider = store::config,
                         onRetry = { store.retryMessage(message.id) },
                         highlighted = isSearchMatch,
+                        retainedStreamingState = if (index == state.messages.lastIndex) liveStreamMarkdownState else null,
                     )
                 }
             }
@@ -706,6 +768,7 @@ internal fun OpenClawChatScreen(
                         configProvider = store::config,
                         onRetry = {},
                         compacting = state.liveCompacting,
+                        retainedStreamingState = liveStreamMarkdownState,
                     )
                 }
             }
@@ -1225,6 +1288,352 @@ internal fun OpenClawChatScreen(
     }
 }
 
+/**
+ * 用户发出的附件区：与模型对话保持一致，独立右对齐排布在文字气泡上方。
+ * 图片以紧凑圆角图组/原图比例卡片展示并支持全屏缩放预览，非图片文件以可点击卡片展示并支持直接打开。
+ */
+@Composable
+private fun OpenClawUserAttachments(
+    messageId: String,
+    attachments: List<OpenClawAttachment>,
+    client: OpenClawApi,
+    configProvider: () -> OpenClawConfig,
+    highlightBorder: Boolean,
+    highlightColor: Color,
+) {
+    val imageAttachments = remember(attachments) {
+        attachments.filter { it.mime.startsWith("image/", ignoreCase = true) || OpenClawMedia.isImage(it.name) }
+    }
+    val fileAttachments = remember(attachments) {
+        attachments.filterNot { it.mime.startsWith("image/", ignoreCase = true) || OpenClawMedia.isImage(it.name) }
+    }
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (imageAttachments.isNotEmpty()) {
+            OpenClawUserImageGrid(
+                messageId = messageId,
+                attachments = imageAttachments,
+                client = client,
+                configProvider = configProvider,
+                highlightBorder = highlightBorder && fileAttachments.isEmpty(),
+                highlightColor = highlightColor,
+            )
+        }
+        fileAttachments.forEachIndexed { idx, attachment ->
+            OpenClawUserFileCard(
+                key = "$messageId-file-$idx-${attachment.name}",
+                attachment = attachment,
+                client = client,
+                configProvider = configProvider,
+                highlightBorder = highlightBorder,
+                highlightColor = highlightColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenClawUserImageGrid(
+    messageId: String,
+    attachments: List<OpenClawAttachment>,
+    client: OpenClawApi,
+    configProvider: () -> OpenClawConfig,
+    highlightBorder: Boolean,
+    highlightColor: Color,
+) {
+    val context = LocalContext.current
+    val previewer = LocalChatImagePreviewer.current
+    val outlineColor = MiuixTheme.colorScheme.outline.copy(alpha = 0.55f)
+    val borderWidth = if (highlightBorder) 1.dp else 0.5.dp
+    val borderColor = if (highlightBorder) highlightColor else outlineColor
+    val single = attachments.size == 1
+    val cornerRadius = if (single) 16.dp else 14.dp
+    val itemBounds = remember(messageId) { HashMap<Int, Rect>() }
+
+    var resolvedFiles by remember(messageId, attachments) {
+        mutableStateOf<List<File?>>(
+            attachments.map { att -> att.localPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L } },
+        )
+    }
+    var bitmaps by remember(messageId, attachments) {
+        mutableStateOf<List<ImageBitmap?>>(List(attachments.size) { null })
+    }
+    var settled by remember(messageId, attachments) { mutableStateOf(false) }
+
+    LaunchedEffect(messageId, attachments) {
+        settled = false
+        val files = MutableList<File?>(attachments.size) { null }
+        val decoded = MutableList<ImageBitmap?>(attachments.size) { null }
+        attachments.forEachIndexed { index, att ->
+            val existing = att.localPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+            val file = existing ?: att.mediaUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                OpenClawMedia.downloadWithRetry(context, client, configProvider(), url, att.name).getOrNull()
+            }
+            files[index] = file
+            if (file != null) {
+                decoded[index] = withContext(Dispatchers.IO) {
+                    OpenClawMedia.decodeBitmap(file, maxDimension = 1080)?.asImageBitmap()
+                }
+            }
+        }
+        resolvedFiles = files
+        bitmaps = decoded
+        settled = true
+    }
+
+    fun openPreview(clickedIndex: Int) {
+        val entries = resolvedFiles.mapIndexedNotNull { idx, file ->
+            file?.takeIf { it.exists() }?.let { idx to it.absolutePath }
+        }
+        val mappedIdx = entries.indexOfFirst { it.first == clickedIndex }
+        if (mappedIdx >= 0 && previewer != null) {
+            previewer.open(
+                images = entries.map { it.second },
+                initialIndex = mappedIdx,
+                groupKey = messageId,
+                sourceBoundsProvider = { pagerIdx ->
+                    val origIdx = entries.getOrNull(pagerIdx)?.first
+                    origIdx?.let { itemBounds[it] }
+                },
+                sourceCornerRadius = cornerRadius,
+            )
+            return
+        }
+        val fallbackFile = resolvedFiles.getOrNull(clickedIndex)
+        if (fallbackFile != null && fallbackFile.exists()) {
+            val att = attachments[clickedIndex]
+            val mime = att.mime.ifBlank { OpenClawMedia.mimeOf(att.name) }
+            if (!OpenClawMedia.open(context, fallbackFile, mime)) {
+                Toast.makeText(context, "没有可打开此文件的应用", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, "本地图片缓存已清理", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (single) {
+        val bitmap = bitmaps.firstOrNull()
+        if (bitmap == null && settled) {
+            OpenClawUserFileCard(
+                key = "$messageId-img-fallback-0",
+                attachment = attachments[0],
+                client = client,
+                configProvider = configProvider,
+                highlightBorder = highlightBorder,
+                highlightColor = highlightColor,
+            )
+            return
+        }
+        val (cardW, cardH) = if (bitmap != null) {
+            val rawRatio = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
+            val ratio = rawRatio.coerceIn(0.54f, 1.85f)
+            val maxW = if (ratio > 1.15f) 204.dp else 176.dp
+            val maxH = 216.dp
+            if (maxW / ratio <= maxH) maxW to (maxW / ratio) else (maxH * ratio) to maxH
+        } else {
+            160.dp to 160.dp
+        }
+        OpenClawUserImageCard(
+            bitmap = bitmap,
+            contentDescription = attachments[0].name,
+            width = cardW,
+            height = cardH,
+            cornerRadius = cornerRadius,
+            borderWidth = borderWidth,
+            borderColor = borderColor,
+            isHiddenInViewer = { previewer?.isPresenting(messageId, 0) == true },
+            onBoundsChanged = { itemBounds[0] = it },
+            onClick = { openPreview(0) },
+        )
+        return
+    }
+
+    val twoUp = attachments.size == 2
+    val cardW = if (twoUp) 118.dp else 98.dp
+    val cardH = if (twoUp) 148.dp else 124.dp
+    val rowModifier = if (attachments.size > 2) {
+        Modifier
+            .widthIn(max = 316.dp)
+            .horizontalScroll(rememberScrollState())
+    } else {
+        Modifier
+    }
+    Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        attachments.forEachIndexed { index, attachment ->
+            OpenClawUserImageCard(
+                bitmap = bitmaps.getOrNull(index),
+                contentDescription = attachment.name,
+                width = cardW,
+                height = cardH,
+                cornerRadius = cornerRadius,
+                borderWidth = borderWidth,
+                borderColor = borderColor,
+                isHiddenInViewer = { previewer?.isPresenting(messageId, index) == true },
+                onBoundsChanged = { itemBounds[index] = it },
+                onClick = { openPreview(index) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenClawUserImageCard(
+    bitmap: ImageBitmap?,
+    contentDescription: String,
+    width: Dp,
+    height: Dp,
+    cornerRadius: Dp,
+    borderWidth: Dp,
+    borderColor: Color,
+    isHiddenInViewer: () -> Boolean,
+    onBoundsChanged: (Rect) -> Unit,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(width = width, height = height)
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) onBoundsChanged(coords.boundsInWindow())
+            }
+            .graphicsLayer {
+                alpha = if (isHiddenInViewer()) 0f else 1f
+            }
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.surfaceContainer,
+                cornerRadius = cornerRadius,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                contentDescription = contentDescription,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .squircleBorder(width = borderWidth, color = borderColor, cornerRadius = cornerRadius),
+        )
+    }
+}
+
+@Composable
+private fun OpenClawUserFileCard(
+    key: String,
+    attachment: OpenClawAttachment,
+    client: OpenClawApi,
+    configProvider: () -> OpenClawConfig,
+    highlightBorder: Boolean,
+    highlightColor: Color,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val name = attachment.name.ifBlank { OpenClawMedia.displayName(attachment.mediaUrl, null) }
+    val mime = attachment.mime.ifBlank { OpenClawMedia.mimeOf(name) }
+    var localFile by remember(key) {
+        mutableStateOf(attachment.localPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L })
+    }
+    var loading by remember(key) { mutableStateOf(false) }
+    val borderColor = if (highlightBorder) highlightColor else MiuixTheme.colorScheme.outline.copy(alpha = 0.5f)
+    val borderWidth = if (highlightBorder) 1.dp else 0.5.dp
+    val cornerRadius = 14.dp
+
+    fun openAttachment() {
+        val existing = localFile?.takeIf { it.exists() && it.length() > 0L }
+        if (existing != null) {
+            if (!OpenClawMedia.open(context, existing, mime)) {
+                Toast.makeText(context, "没有可打开此文件的应用", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val remoteUrl = attachment.mediaUrl?.takeIf { it.isNotBlank() }
+        if (remoteUrl == null) {
+            Toast.makeText(context, "本地文件缓存已清理，无法打开", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (loading) return
+        loading = true
+        scope.launch {
+            try {
+                OpenClawMedia.downloadWithRetry(context, client, configProvider(), remoteUrl, name).fold(
+                    onSuccess = { downloaded ->
+                        localFile = downloaded
+                        if (!OpenClawMedia.open(context, downloaded, mime)) {
+                            Toast.makeText(context, "已下载，但没有可打开此文件的应用", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onFailure = { failure ->
+                        Toast.makeText(context, failure.message ?: "下载失败", Toast.LENGTH_SHORT).show()
+                    },
+                )
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    val canOpen = localFile != null || !attachment.mediaUrl.isNullOrBlank()
+    Row(
+        modifier = Modifier
+            .widthIn(max = 280.dp)
+            .squircleSurface(
+                color = MiuixTheme.colorScheme.surfaceContainer,
+                cornerRadius = cornerRadius,
+            )
+            .squircleBorder(
+                width = borderWidth,
+                color = borderColor,
+                cornerRadius = cornerRadius,
+            )
+            .clickable(onClick = ::openAttachment)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+            contentDescription = null,
+            tint = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            Text(
+                text = name,
+                fontSize = 13.sp,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = when {
+                    loading -> "正在加载…"
+                    canOpen -> "点击打开"
+                    else -> "本地缓存已清理"
+                },
+                fontSize = 11.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun MediaAttachment(
     message: OpenClawMessage,
@@ -1478,6 +1887,7 @@ private fun ChatBubble(
     onRetry: () -> Unit,
     compacting: Boolean = false,
     highlighted: Boolean = false,
+    retainedStreamingState: StreamingMarkdownState? = null,
 ) {
     val textStyle = MiuixTheme.textStyles.body1.copy(
         color = MiuixTheme.colorScheme.onSurface,
@@ -1500,52 +1910,86 @@ private fun ChatBubble(
         return
     }
     if (message.role == OpenClawMessage.Role.USER) {
+        val attachments = remember(message.id, message.attachments, message.mediaUrl, message.mediaName) {
+            message.resolvedAttachments()
+        }
+        val hasText = message.text.isNotBlank()
+        val hasAttachments = attachments.isNotEmpty()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.End,
         ) {
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 316.dp)
-                    .clip(OpenClawUserBubbleShape)
-                    .background(
-                        color = MiuixTheme.colorScheme.surfaceContainerHigh,
-                        shape = OpenClawUserBubbleShape,
-                    )
-                    .then(
-                        if (highlighted) Modifier.border(1.5.dp, highlightBorder, OpenClawUserBubbleShape) else Modifier,
-                    )
-                    .padding(horizontal = 16.dp, vertical = 10.5.dp),
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!message.mediaUrl.isNullOrBlank()) {
-                        MediaAttachment(message, mediaClient, configProvider)
-                    }
-                    val mediaName = message.mediaName
-                    if (mediaName != null && message.mediaUrl == null) {
-                        Text(text = mediaName, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurface)
-                    }
-                    if (message.text.isNotBlank()) {
-                        SelectionContainer {
-                            androidx.compose.foundation.text.BasicText(
-                                text = message.text,
-                                style = textStyle,
+                if (hasAttachments) {
+                    OpenClawUserAttachments(
+                        messageId = message.id,
+                        attachments = attachments,
+                        client = mediaClient,
+                        configProvider = configProvider,
+                        highlightBorder = highlighted && !hasText,
+                        highlightColor = highlightBorder,
+                    )
+                }
+                if (hasText || !hasAttachments) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 316.dp)
+                            .clip(OpenClawUserBubbleShape)
+                            .background(
+                                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                shape = OpenClawUserBubbleShape,
                             )
+                            .then(
+                                if (highlighted) Modifier.border(1.5.dp, highlightBorder, OpenClawUserBubbleShape) else Modifier,
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.5.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (hasText) {
+                                SelectionContainer {
+                                    androidx.compose.foundation.text.BasicText(
+                                        text = message.text,
+                                        style = textStyle,
+                                    )
+                                }
+                            }
+                            if (message.failed) {
+                                Text(
+                                    text = "发送失败 · 点击重试",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.error,
+                                    modifier = Modifier.clickable(onClick = onRetry),
+                                )
+                            } else if (message.pending) {
+                                Text(
+                                    text = "发送中…",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
                         }
                     }
-                    if (message.failed) {
-                        Text(
-                            text = "发送失败 · 点击重试",
-                            fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.error,
-                            modifier = Modifier.clickable(onClick = onRetry),
-                        )
-                    } else if (message.pending) {
-                        Text(text = "发送中…", fontSize = 11.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
+                } else if (message.failed) {
+                    Text(
+                        text = "发送失败 · 点击重试",
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.error,
+                        modifier = Modifier
+                            .clickable(onClick = onRetry)
+                            .padding(horizontal = 4.dp),
+                    )
+                } else if (message.pending) {
+                    Text(
+                        text = "发送中…",
+                        fontSize = 11.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
             }
         }
@@ -1593,9 +2037,9 @@ private fun ChatBubble(
             MediaAttachment(message, mediaClient, configProvider)
         }
         if (message.text.isNotBlank()) {
-            // 流式阶段接入与主对话一致的逐字显现引擎（控制速度并柔和淡入）；完成后切回可选择的静态视图
+            // 流式阶段接入与主对话一致的逐字显现引擎（控制速度并柔和淡入）；完成后复用意已解析文档切回可选择的静态视图，避免高度跳动
             if (message.streaming) {
-                val streamState = remember(message.id) { StreamingMarkdownState() }
+                val streamState = retainedStreamingState ?: remember(message.id) { StreamingMarkdownState() }
                 StreamingMarkdown(
                     state = streamState,
                     content = message.text,
@@ -1604,10 +2048,12 @@ private fun ChatBubble(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
+                val completedDocument = retainedStreamingState?.snapshot?.completedDocumentFor(message.text)
                 SelectionContainer {
                     StaticMarkdown(
                         content = message.text,
                         tone = MarkdownTone.Answer,
+                        parsed = completedDocument,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1775,6 +2221,7 @@ internal data class OpenClawPendingAttachment(
     val mime: String,
     val bytes: ByteArray,
     val previewBitmap: ImageBitmap? = null,
+    val localPath: String? = null,
 )
 
 private val OpenClawUserBubbleShape = RoundedCornerShape(

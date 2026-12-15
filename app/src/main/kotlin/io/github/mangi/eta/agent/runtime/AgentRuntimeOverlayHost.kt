@@ -60,6 +60,7 @@ internal class AgentRuntimeOverlayHost(
     private val onConfirmResponse: (String?, String, Boolean) -> Unit = { _, _, _ -> },
     private val onDismissResult: (RuntimeRunRegistry.Run?) -> Unit,
     private val onOpenEtaFromResult: (RuntimeRunRegistry.Run?) -> Unit,
+    private val onCapsuleCollapsed: () -> Unit = {},
 ) {
 
     private var windowManager: WindowManager? = null
@@ -112,8 +113,14 @@ internal class AgentRuntimeOverlayHost(
     val virtualDisplayActive: Boolean
         get() = virtualDisplayState.value.active
 
+    val virtualDisplayAppName: String
+        get() = virtualDisplayState.value.appName
+
     val isCapsuleVisible: Boolean
         get() = capsuleView != null
+
+    val isCapsuleExpanded: Boolean
+        get() = capsuleExpanded.value
 
     val isResultCardVisible: Boolean
         get() = resultCardView != null
@@ -129,13 +136,14 @@ internal class AgentRuntimeOverlayHost(
 
     fun updateVirtualDisplay(snapshot: VirtualDisplaySnapshot): Boolean {
         val wasActive = virtualDisplayState.value.active
+        val previousAppName = virtualDisplayState.value.appName
         virtualDisplayState.value = snapshot
         if (wasActive != snapshot.active) {
             if (!snapshot.active) VirtualDisplayController.setStageExpanded(false)
             updateCapsuleWindowBounds()
             return true
         }
-        return false
+        return snapshot.active && previousAppName != snapshot.appName
     }
 
     fun resetExpansion() {
@@ -339,6 +347,12 @@ internal class AgentRuntimeOverlayHost(
         }
     }
 
+    fun expandVirtualDisplayStage() {
+        VirtualDisplayController.setStageExpanded(virtualDisplayState.value.active)
+        updateCapsuleWindowBounds(expanding = true)
+        capsuleExpanded.value = true
+    }
+
     private fun toggleCapsule() {
         val expand = !capsuleExpanded.value
         VirtualDisplayController.setStageExpanded(expand && virtualDisplayState.value.active)
@@ -351,6 +365,7 @@ internal class AgentRuntimeOverlayHost(
         if (!capsuleExpanded.value) {
             VirtualDisplayController.setStageExpanded(false)
             updateCapsuleWindowBounds(expanding = false)
+            onCapsuleCollapsed()
         }
     }
 

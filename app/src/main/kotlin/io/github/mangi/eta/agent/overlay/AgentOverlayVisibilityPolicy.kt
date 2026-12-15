@@ -32,7 +32,7 @@ internal object AgentOverlayVisibilityPolicy {
 
     /**
      * App 自身聊天页发起的任务，当用户仍停留在 Eta 前台且未启用后台虚拟屏时不再叠加系统浮窗，
-     * 避免遮挡已经在展示实时过程的对话流；若后台虚拟屏已激活，则保留顶部微缩镜胶囊供用户随时展开查看或接管。
+     * 避免遮挡已经在展示实时过程的对话流；若后台虚拟屏已激活，在不支持灵动岛的设备上保留顶部微缩镜胶囊。
      */
     internal fun shouldSuppressOverlayInEtaUi(
         handoffSource: String?,
@@ -41,6 +41,17 @@ internal object AgentOverlayVisibilityPolicy {
     ): Boolean = !virtualDisplayActive &&
         etaUiInForeground &&
         handoffSource == AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE
+
+    /**
+     * Android 16+ 支持灵动岛/流体云（Live Update）时，后台虚拟屏默认收起态的“思考中/操作中”
+     * 改由灵动岛展示，隐藏顶部重复悬浮胶囊；用户主动点击展开画廊预览或出现待确认卡片时再切回悬浮画布。
+     */
+    internal fun shouldRouteVirtualDisplayToLiveUpdate(
+        virtualDisplayActive: Boolean,
+        supportsLiveUpdate: Boolean,
+        stageExpanded: Boolean = false,
+        hasPendingConfirmation: Boolean = false,
+    ): Boolean = virtualDisplayActive && supportsLiveUpdate && !stageExpanded && !hasPendingConfirmation
 
     internal fun shouldShowResultCard(
         hasExecutedForegroundTool: Boolean,

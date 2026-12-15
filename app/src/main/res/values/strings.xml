@@ -238,6 +238,7 @@
   <string name="time_now">Now</string>
   <string name="conversation_section_pinned">Pinned</string>
   <string name="conversation_section_today">Today</string>
+  <string name="conversation_section_older_than_week">Over a week ago</string>
   <string name="conversation_dock_models">Models</string>
   <string name="conversation_preview_reasoning">EtaX is reasoning</string>
   <string name="conversation_preview_tool_call">Tool call: %1$s</string>

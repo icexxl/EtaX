@@ -120,7 +120,6 @@ internal class OpenClawFluidCloudBridge(
                 openClawSessionKey = activeSessionKey.ifBlank { sessionKey },
                 customTitle = title,
                 isAppForeground = MainActivity.isInForeground,
-                postShadeNotification = false,
             )
         } else {
             AgentExecutionService.updateOpenClawStatus(appContext, status = null)

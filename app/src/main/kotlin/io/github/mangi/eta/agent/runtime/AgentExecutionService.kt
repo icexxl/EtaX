@@ -38,13 +38,8 @@ internal class AgentExecutionService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.execution_channel), NotificationManager.IMPORTANCE_LOW),
         )
-        manager.createNotificationChannel(
-            NotificationChannel(
-                COMPLETION_CHANNEL,
-                getString(R.string.execution_completion_channel),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ),
-        )
+        manager.deleteNotificationChannel(LEGACY_COMPLETION_CHANNEL)
+        manager.cancel(LEGACY_COMPLETION_NOTIFICATION_ID)
         manager.createNotificationChannel(
             NotificationChannel(
                 CONFIRMATION_CHANNEL,
@@ -72,6 +67,7 @@ internal class AgentExecutionService : Service() {
         when (intent?.action) {
             ACTION_STOP -> stopTasks()
             ACTION_DISMISS_COMPLETION -> dismissCompletionOnMain()
+            ACTION_OPEN_VIRTUAL_DISPLAY_STAGE -> onOpenVirtualDisplayStage?.invoke()
             else -> {
                 ensureForeground()
                 refreshNotification()
@@ -158,6 +154,8 @@ internal class AgentExecutionService : Service() {
         val archivedKeySnapshot = currentArchivedKey
         val startedAtSnapshot = currentStartedAtEpochMs
         val detailSnapshot = currentDetailText
+        val vdActiveSnapshot = currentVirtualDisplayActive
+        val vdAppNameSnapshot = currentVirtualDisplayAppName
 
         val open = buildOpenPendingIntent(
             conversationId = conversationIdSnapshot,
@@ -170,7 +168,7 @@ internal class AgentExecutionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val taskCount = if (activeRunCount > 0) activeRunCount else leases.count()
-        val headline = executionHeadline(this, status, taskCount)
+        val headline = executionHeadline(this, status, taskCount, vdActiveSnapshot, vdAppNameSnapshot)
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
@@ -180,17 +178,35 @@ internal class AgentExecutionService : Service() {
             .setOnlyAlertOnce(true)
 
         if (status != null) {
-            builder
-                .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_open), open).build())
-                .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_stop), stop).build())
+            if (vdActiveSnapshot) {
+                val previewStage = PendingIntent.getService(
+                    this,
+                    6,
+                    Intent(this, AgentExecutionService::class.java).setAction(ACTION_OPEN_VIRTUAL_DISPLAY_STAGE),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                builder
+                    .addAction(
+                        Notification.Action.Builder(
+                            null,
+                            getString(R.string.execution_action_virtual_screen),
+                            previewStage,
+                        ).build(),
+                    )
+                    .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_stop), stop).build())
+            } else {
+                builder
+                    .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_open), open).build())
+                    .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_stop), stop).build())
+            }
         } else {
             builder
                 .setContentText(resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount))
                 .addAction(Notification.Action.Builder(null, getString(R.string.execution_stop), stop).build())
         }
 
-        // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
-        // GUI 运行或虚拟屏微缩镜显示期间退回普通前台通知，避免顶部同时出现两个胶囊冲突。
+        // 只有 Agent run 在跑、且当前未由物理主屏悬浮窗/展开画布接管顶部视觉位时申请提升为 Live Update；
+        // 后台虚拟屏收起态直接由灵动岛/流体云承接思考与操作进度。
         if (status != null && !suppressLiveUpdate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             val preview = detailSnapshot.takeIf { it.isNotBlank() }.orEmpty()
             builder
@@ -332,19 +348,24 @@ internal class AgentExecutionService : Service() {
     companion object {
         const val OPENCLAW_LEASE_ID = "openclaw-run"
         private const val CHANNEL = "eta_execution"
-        private const val COMPLETION_CHANNEL = "eta_execution_completion"
+        private const val LEGACY_COMPLETION_CHANNEL = "eta_execution_completion"
         private const val CONFIRMATION_CHANNEL = "eta_confirmation_alert"
         private const val NOTIFICATION_ID = 1107
-        private const val COMPLETION_NOTIFICATION_ID = 1108
+        private const val LEGACY_COMPLETION_NOTIFICATION_ID = 1108
         private const val CONFIRMATION_NOTIFICATION_ID = 1109
         private const val COMPLETION_LEASE_ID = "run-completion-grace"
         private const val ACTION_STOP = "io.github.mangi.eta.action.STOP_USER_EXECUTION"
         private const val ACTION_DISMISS_COMPLETION = "io.github.mangi.eta.action.DISMISS_EXECUTION_COMPLETION"
+        internal const val ACTION_OPEN_VIRTUAL_DISPLAY_STAGE = "io.github.mangi.eta.action.OPEN_VIRTUAL_DISPLAY_STAGE"
         private const val BRAND_COLOR = 0xFF4285F4.toInt()
         private const val DETAIL_REFRESH_THROTTLE_MS = 1_400L
         private const val FOREGROUND_COMPLETION_HOLD_MS = 8_000L
         private const val BACKGROUND_COMPLETION_HOLD_MS = 30_000L
         private const val MAX_PREVIEW_CHARS = 180
+
+        fun supportsLiveUpdate(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+
+        @Volatile internal var onOpenVirtualDisplayStage: (() -> Unit)? = null
 
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
@@ -357,6 +378,8 @@ internal class AgentExecutionService : Service() {
         private var currentArchivedKey: String = ""
         private var currentStartedAtEpochMs: Long = 0L
         private var currentDetailText: String = ""
+        private var currentVirtualDisplayActive: Boolean = false
+        private var currentVirtualDisplayAppName: String = ""
         private var suppressLiveUpdate: Boolean = false
         private var publishedSignature: String? = null
         private var lastDetailPublishUptimeMs: Long = 0L
@@ -399,6 +422,8 @@ internal class AgentExecutionService : Service() {
             startedAtEpochMs: Long = 0L,
             suppressLiveUpdate: Boolean = false,
             detailText: String = "",
+            virtualDisplayActive: Boolean = false,
+            virtualDisplayAppName: String = "",
         ) {
             mainHandler.post {
                 if (status == null && completionState != null) {
@@ -408,6 +433,7 @@ internal class AgentExecutionService : Service() {
                     clearCompletionStateOnMain()
                 }
                 val normalizedDetail = compactPreview(detailText)
+                val normalizedAppName = virtualDisplayAppName.trim()
                 val previousDetail = currentDetailText
                 runStatus = status
                 this.activeRunCount = activeRunCount
@@ -416,12 +442,20 @@ internal class AgentExecutionService : Service() {
                 currentArchivedKey = archivedKey
                 currentStartedAtEpochMs = startedAtEpochMs
                 currentDetailText = normalizedDetail
+                currentVirtualDisplayActive = virtualDisplayActive && status != null
+                currentVirtualDisplayAppName = if (currentVirtualDisplayActive) normalizedAppName else ""
                 this.suppressLiveUpdate = suppressLiveUpdate
                 val count = if (activeRunCount > 0) activeRunCount else leases.count()
-                val headline = executionHeadline(context, status, count)
-                val signature = "$headline|$conversationId|$archivedSource|$archivedKey|$count|${status != null}|$suppressLiveUpdate"
+                val headline = executionHeadline(
+                    context = context,
+                    status = status,
+                    taskCount = count,
+                    virtualDisplayActive = currentVirtualDisplayActive,
+                    virtualDisplayAppName = currentVirtualDisplayAppName,
+                )
+                val signature = "$headline|$conversationId|$archivedSource|$archivedKey|$count|${status != null}|$suppressLiveUpdate|$currentVirtualDisplayActive|$currentVirtualDisplayAppName"
                 val now = SystemClock.uptimeMillis()
-                val detailReadyToRefresh = status == AgentOverlayStatus.GeneratingAnswer &&
+                val detailReadyToRefresh = status != null &&
                     normalizedDetail.isNotBlank() &&
                     normalizedDetail != previousDetail &&
                     now - lastDetailPublishUptimeMs >= DETAIL_REFRESH_THROTTLE_MS
@@ -482,7 +516,7 @@ internal class AgentExecutionService : Service() {
 
         /**
          * 任务完成时无缝将流体云胶囊切到“已完成/已失败”并保留回答摘要一小段时间，
-         * 避免回答刚出来胶囊就瞬间消失；后台完成时额外发出可点击的普通完成通知。
+         * 避免回答刚出来胶囊就瞬间消失；不再额外发送一条普通完成通知。
          */
         fun publishCompletion(
             context: Context,
@@ -494,7 +528,6 @@ internal class AgentExecutionService : Service() {
             openClawSessionKey: String = "",
             customTitle: String = "",
             isAppForeground: Boolean = false,
-            postShadeNotification: Boolean = true,
         ) {
             val appContext = context.applicationContext
             val cleanPreview = compactPreview(preview)
@@ -520,6 +553,8 @@ internal class AgentExecutionService : Service() {
                 runStatus = null
                 activeRunCount = 0
                 currentDetailText = ""
+                currentVirtualDisplayActive = false
+                currentVirtualDisplayAppName = ""
                 publishedSignature = null
                 AgentExecutionService.openClawStatus = null
                 openClawDetailText = ""
@@ -533,89 +568,24 @@ internal class AgentExecutionService : Service() {
                 }
                 val holdMs = if (isAppForeground) FOREGROUND_COMPLETION_HOLD_MS else BACKGROUND_COMPLETION_HOLD_MS
                 mainHandler.postDelayed(completionTimeoutRunnable, holdMs)
-                if (!isAppForeground && postShadeNotification) {
-                    postShadeCompletionNotification(
-                        context = appContext,
-                        success = success,
-                        preview = cleanPreview,
-                        conversationId = conversationId,
-                        archivedSource = archivedSource,
-                        archivedKey = archivedKey,
-                    )
-                }
             }
-        }
-
-        fun clearCompletionNotification(context: Context) {
-            runCatching {
-                context.applicationContext
-                    .getSystemService(NotificationManager::class.java)
-                    ?.cancel(COMPLETION_NOTIFICATION_ID)
-            }
-        }
-
-        private fun postShadeCompletionNotification(
-            context: Context,
-            success: Boolean,
-            preview: String,
-            conversationId: String,
-            archivedSource: String,
-            archivedKey: String,
-        ) {
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            if (!manager.areNotificationsEnabled()) return
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    COMPLETION_CHANNEL,
-                    context.getString(R.string.execution_completion_channel),
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ),
-            )
-            val openIntent = Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .apply {
-                    when {
-                        conversationId.isNotBlank() -> {
-                            action = MainActivity.ACTION_OPEN_CONVERSATION_ID
-                            putExtra(MainActivity.EXTRA_CONVERSATION_ID, conversationId)
-                        }
-                        archivedSource.isNotBlank() && archivedKey.isNotBlank() -> {
-                            action = MainActivity.ACTION_OPEN_ARCHIVED_CONVERSATION
-                            putExtra(MainActivity.EXTRA_HANDOFF_SOURCE, archivedSource)
-                            putExtra(MainActivity.EXTRA_CONVERSATION_KEY, archivedKey)
-                        }
-                    }
-                }
-            val open = PendingIntent.getActivity(
-                context,
-                4,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val title = context.getString(
-                if (success) R.string.execution_completed_title else R.string.execution_failed_title,
-            )
-            val builder = Notification.Builder(context, COMPLETION_CHANNEL)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setColor(BRAND_COLOR)
-                .setContentTitle(title)
-                .setContentIntent(open)
-                .setAutoCancel(true)
-            if (preview.isNotBlank()) {
-                builder
-                    .setContentText(preview)
-                    .setStyle(Notification.BigTextStyle().bigText(preview))
-            }
-            manager.notify(COMPLETION_NOTIFICATION_ID, builder.build())
         }
 
         private fun executionHeadline(
             context: Context,
             status: AgentOverlayStatus?,
             taskCount: Int,
+            virtualDisplayActive: Boolean = false,
+            virtualDisplayAppName: String = "",
         ): String {
             if (status == null) return context.getString(R.string.execution_title)
             val statusLabel = status.localizedText(context.resources)
+            if (virtualDisplayActive) {
+                val appLabel = virtualDisplayAppName.ifBlank {
+                    context.getString(R.string.execution_virtual_screen_label)
+                }
+                return "$appLabel · $statusLabel"
+            }
             return if (taskCount > 1) "$statusLabel · $taskCount" else statusLabel
         }
 

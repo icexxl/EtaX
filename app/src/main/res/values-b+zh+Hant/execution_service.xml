@@ -7,6 +7,8 @@
     </plurals>
     <string name="execution_stop">停止執行任務</string>
     <string name="execution_action_open">查看</string>
+    <string name="execution_action_virtual_screen">查看畫面</string>
+    <string name="execution_virtual_screen_label">虛擬螢幕</string>
     <string name="execution_action_stop">停止</string>
     <string name="execution_chip_running">操作中</string>
     <string name="execution_chip_answering">回答中</string>
@@ -15,7 +17,6 @@
     <string name="execution_completed_title">回答完成</string>
     <string name="execution_failed_title">任務失敗</string>
     <string name="execution_action_dismiss">關閉</string>
-    <string name="execution_completion_channel">任務完成提醒</string>
     <string name="execution_bg_cmd_channel">背景指令結果</string>
     <string name="execution_bg_cmd_completed">背景指令已完成</string>
     <string name="execution_bg_cmd_timed_out">背景指令已逾時</string>

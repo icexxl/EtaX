@@ -174,6 +174,10 @@ class ConversationPanePanelTest {
                     "Expected conversation title for $theme",
                     allTexts.any { it == "你好，你是谁呀" },
                 )
+                assertTrue(
+                    "Expected older-than-week header for $theme",
+                    allTexts.any { it == activity.getString(R.string.conversation_section_older_than_week) },
+                )
             }
 
             // 切回浅色验证工作台、底栏与新建按钮交互

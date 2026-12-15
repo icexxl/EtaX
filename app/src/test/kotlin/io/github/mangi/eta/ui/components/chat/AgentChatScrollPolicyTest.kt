@@ -120,6 +120,26 @@ class AgentChatScrollPolicyTest {
     }
 
     @Test
+    fun nonUserLayoutShrinkDoesNotSilentlyReanchorToBottom() {
+        assertFalse(
+            resolveKeepBottomAnchored(
+                current = false,
+                isUserDragging = false,
+                isAtBottom = true,
+                allowNonDragReanchor = false,
+            ),
+        )
+        assertTrue(
+            resolveKeepBottomAnchored(
+                current = false,
+                isUserDragging = false,
+                isAtBottom = true,
+                allowNonDragReanchor = true,
+            ),
+        )
+    }
+
+    @Test
     fun expandingContentSuppressesImmediateBottomReanchorUntilAnimationSettles() {
         assertFalse(
             resolveKeepBottomAnchored(

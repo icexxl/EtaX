@@ -126,4 +126,109 @@ class AgentExecutionServiceTest {
             controller.destroy()
         }
     }
+
+    @Test
+    @Config(sdk = [34, 36])
+    fun backgroundCompletionStaysInCapsuleWithoutPostingDuplicateNotification() {
+        val context = RuntimeEnvironment.getApplication()
+        val leaseId = "run:test-completion"
+        val manager = context.getSystemService(NotificationManager::class.java)
+        assertTrue(AgentExecutionService.acquire(context, leaseId) {})
+        AgentExecutionService.updateRunStatus(
+            context = context,
+            status = AgentOverlayStatus.GeneratingAnswer,
+            activeRunCount = 1,
+            conversationId = "conv-99",
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
+        try {
+            AgentExecutionService.publishCompletion(
+                context = context,
+                success = true,
+                preview = "最终回答内容",
+                conversationId = "conv-99",
+                isAppForeground = false,
+            )
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val active = manager.activeNotifications
+            assertEquals(1, active.size)
+            val sbn = active.single()
+            assertEquals(1107, sbn.id)
+            assertEquals(
+                context.getString(R.string.execution_completed_title),
+                sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            )
+            assertEquals(
+                "最终回答内容",
+                sbn.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+            )
+            if (Build.VERSION.SDK_INT >= 36) {
+                assertTrue(sbn.notification.extras.getBoolean("android.requestPromotedOngoing"))
+                assertEquals(
+                    context.getString(R.string.execution_chip_completed),
+                    sbn.notification.extras.getString("android.shortCriticalText"),
+                )
+            }
+
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(31))
+            assertTrue(manager.activeNotifications.isEmpty())
+        } finally {
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.destroy()
+        }
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun virtualDisplayReasoningPromotesToLiveUpdateWithPreviewAction() {
+        val context = RuntimeEnvironment.getApplication()
+        val leaseId = "test:vd-live-update"
+        assertTrue(AgentExecutionService.acquire(context, leaseId) {})
+        AgentExecutionService.updateRunStatus(
+            context = context,
+            status = AgentOverlayStatus.Reasoning,
+            activeRunCount = 1,
+            conversationId = "conv-vd",
+            startedAtEpochMs = 1_700_000_000_000L,
+            suppressLiveUpdate = false,
+            detailText = "正在虚拟屏中分析美团页面结构",
+            virtualDisplayActive = true,
+            virtualDisplayAppName = "美团",
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
+        try {
+            val notification = requireNotNull(shadowOf(controller.get()).lastForegroundNotification)
+            assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
+            assertEquals(
+                "美团 · ${context.getString(R.string.overlay_reasoning)}",
+                notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            )
+            assertEquals(
+                "正在虚拟屏中分析美团页面结构",
+                notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+            )
+            assertEquals(
+                context.getString(R.string.overlay_reasoning),
+                notification.extras.getString("android.shortCriticalText"),
+            )
+            assertEquals(
+                listOf(
+                    context.getString(R.string.execution_action_virtual_screen),
+                    context.getString(R.string.execution_action_stop),
+                ),
+                notification.actions.map { it.title.toString() },
+            )
+            val previewActionIntent = shadowOf(notification.actions[0].actionIntent).savedIntent
+            assertEquals(AgentExecutionService.ACTION_OPEN_VIRTUAL_DISPLAY_STAGE, previewActionIntent.action)
+        } finally {
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.destroy()
+        }
+    }
 }

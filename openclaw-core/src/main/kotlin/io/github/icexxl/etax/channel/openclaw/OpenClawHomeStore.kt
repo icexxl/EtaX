@@ -22,11 +22,12 @@ data class OpenClawContextUsage(
     val estimatedCostUsd: Double? = null,
 )
 
-/** 待上传附件条目（支持批量顺序上传）。 */
+/** 待上传附件条目（支持批量顺序上传，携带本地缓存路径供气泡直接预览与打开）。 */
 data class OpenClawUploadItem(
     val name: String,
     val mime: String,
     val bytes: ByteArray,
+    val localPath: String? = null,
 )
 
 /**
@@ -91,6 +92,8 @@ class OpenClawHomeStore(
         val isLoadingCommands: Boolean = false,
         /** 实时流式运行态（插件 0.8.0+）。 */
         val liveActive: Boolean = false,
+        /** 流式已结束但终态 Record 尚未落入 messages 的短暂衔接期，避免预览气泡先消失导致列表塌陷跳底。 */
+        val liveFinishing: Boolean = false,
         val liveCompacting: Boolean = false,
         val liveRunId: String? = null,
         val liveText: String = "",
@@ -168,6 +171,7 @@ class OpenClawHomeStore(
     private var messagePollJob: Job? = null
     private var streamPollJob: Job? = null
     private var sseJob: Job? = null
+    private var liveFinalizeFallbackJob: Job? = null
     @Volatile private var sseSubscription: OpenClawEventSubscription? = null
     @Volatile private var sseSupported = true
     @Volatile private var sseConnected = false
@@ -191,7 +195,11 @@ class OpenClawHomeStore(
     private var sessionsRequest = 0L
     /** 本地新建、服务端尚未出现的会话 key。 */
     private val locallyCreated = mutableSetOf<String>()
-    private data class UploadRetry(val mime: String, val bytes: ByteArray)
+    private data class UploadRetry(
+        val items: List<OpenClawUploadItem>,
+        val caption: String,
+        val includeCaptionOnFirst: Boolean,
+    )
     private val failedUploads = mutableMapOf<String, UploadRetry>()
 
     /** 上次加载 agent 列表时的可见性签名，用于检测设置页的勾选变化。 */
@@ -255,13 +263,15 @@ class OpenClawHomeStore(
                         .map { it.copy(conversationId = sessionKey) }
                     historyCursor = response.nextBefore
                     historySyncedSession = sessionKey
+                    val previousMessages = _state.value.messages
                     val baseMessages = if (cachedSnapshotSession == sessionKey) {
                         cachedSnapshotSession = null
-                        _state.value.messages.filter { it.pending || it.failed }
+                        previousMessages.filter { it.pending || it.failed }
                     } else {
-                        _state.value.messages
+                        previousMessages
                     }
-                    val merged = mergeMessages(baseMessages, loaded)
+                    val enrichedLoaded = preserveLocalUserAttachments(previousMessages, loaded)
+                    val merged = mergeMessages(baseMessages, enrichedLoaded)
                     persistMessageCache(sessionKey, merged)
                     _state.value = _state.value.copy(
                         messages = merged,
@@ -638,6 +648,7 @@ class OpenClawHomeStore(
             isSwitchingModel = false,
             isSwitchingThinking = false,
             liveActive = false,
+            liveFinishing = false,
             liveCompacting = false,
             liveRunId = null,
             liveText = "",
@@ -699,6 +710,7 @@ class OpenClawHomeStore(
             isLoadingMoreHistory = false,
             currentSessionDeleted = false,
             liveActive = false,
+            liveFinishing = false,
             liveCompacting = false,
             liveRunId = null,
             liveText = "",
@@ -784,6 +796,7 @@ class OpenClawHomeStore(
             isLoadingMoreHistory = false,
             currentSessionDeleted = false,
             liveActive = false,
+            liveFinishing = false,
             liveCompacting = false,
             liveRunId = null,
             liveText = "",
@@ -896,6 +909,7 @@ class OpenClawHomeStore(
                         isAborting = false,
                         running = false,
                         liveActive = false,
+                        liveFinishing = false,
                         liveCompacting = false,
                         statusBanner = "已请求中止当前任务",
                     )
@@ -993,6 +1007,7 @@ class OpenClawHomeStore(
                         messages = emptyList(),
                         hasMoreHistory = false,
                         liveActive = false,
+                        liveFinishing = false,
                         liveCompacting = false,
                         liveRunId = null,
                         liveText = "",
@@ -1180,7 +1195,7 @@ class OpenClawHomeStore(
     fun uploadFile(name: String, mime: String, bytes: ByteArray, caption: String = ""): Boolean =
         uploadFiles(listOf(OpenClawUploadItem(name = name, mime = mime, bytes = bytes)), caption = caption)
 
-    /** 批量上传多个附件给当前会话（首条携带文本说明，串行上传并独立支持失败重试）。 */
+    /** 批量上传多个附件给当前会话：合并为单条带多附件的用户消息展示，顺序上传并支持失败条目重试。 */
     fun uploadFiles(items: List<OpenClawUploadItem>, caption: String = ""): Boolean {
         if (items.isEmpty()) return false
         val sessionKey = _state.value.currentSessionKey ?: return false
@@ -1193,83 +1208,88 @@ class OpenClawHomeStore(
         if (_state.value.sending) return false
         primed = true
         val now = System.currentTimeMillis()
-        val staged = items.mapIndexed { index, item ->
-            val itemCaption = if (index == 0) caption else ""
-            val localId = "local-up-" + UUID.randomUUID()
-            val message = OpenClawMessage(
-                id = localId,
-                conversationId = sessionKey,
-                role = OpenClawMessage.Role.USER,
-                text = itemCaption,
-                timestamp = now + index,
-                mediaName = item.name,
-                pending = true,
-            )
-            Triple(localId, item, itemCaption) to message
-        }
-        appendMessages(staged.map { it.second })
-
-        val requestGeneration = generation
-        runningSince = System.currentTimeMillis()
-        _state.value = _state.value.copy(sending = true, running = true, error = null)
-        activeScope.launch {
-            var anySuccess = false
-            var lastError: String? = null
-            for ((meta, _) in staged) {
-                val (localId, item, itemCaption) = meta
-                client.uploadMedia(config.copy(conversationId = sessionKey), item.name, item.mime, itemCaption, item.bytes).fold(
-                    onSuccess = {
-                        anySuccess = true
-                        if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@fold
-                        failedUploads.remove(localId)
-                        updateOptimistic(localId, failed = false)
-                    },
-                    onFailure = { failure ->
-                        lastError = failure.message ?: "上传失败"
-                        if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@fold
-                        failedUploads[localId] = UploadRetry(item.mime, item.bytes)
-                        updateOptimistic(localId, failed = true)
-                    },
+        val localId = "local-up-" + UUID.randomUUID()
+        val message = OpenClawMessage(
+            id = localId,
+            conversationId = sessionKey,
+            role = OpenClawMessage.Role.USER,
+            text = caption,
+            timestamp = now,
+            mediaName = items.first().name,
+            attachments = items.map { item ->
+                OpenClawAttachment(
+                    name = item.name,
+                    mime = item.mime.ifBlank { OpenClawMedia.mimeOf(item.name) },
+                    localPath = item.localPath,
                 )
-            }
-            if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@launch
-            if (!anySuccess) runningSince = 0L
-            _state.value = _state.value.copy(
-                sending = false,
-                running = anySuccess,
-                error = lastError,
-            )
-        }
+            },
+            pending = true,
+        )
+        appendMessages(listOf(message))
+        uploadBatchOptimistic(
+            sessionKey = sessionKey,
+            localId = localId,
+            items = items,
+            caption = caption,
+            includeCaptionOnFirst = true,
+            config = config,
+        )
         return true
     }
 
-    private fun uploadOptimistic(
-        sessionKey: String, localId: String, name: String, mime: String,
-        bytes: ByteArray, caption: String, config: OpenClawConfig,
+    private fun uploadBatchOptimistic(
+        sessionKey: String,
+        localId: String,
+        items: List<OpenClawUploadItem>,
+        caption: String,
+        includeCaptionOnFirst: Boolean,
+        config: OpenClawConfig,
     ) {
         val activeScope = scope ?: return
         val requestGeneration = generation
         runningSince = System.currentTimeMillis()
         _state.value = _state.value.copy(sending = true, running = true, error = null)
         activeScope.launch {
-            client.uploadMedia(config.copy(conversationId = sessionKey), name, mime, caption, bytes).fold(
-                onSuccess = {
-                    if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@fold
-                    failedUploads.remove(localId)
-                    updateOptimistic(localId, failed = false)
-                    _state.value = _state.value.copy(sending = false)
-                },
-                onFailure = { failure ->
-                    if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@fold
-                    failedUploads[localId] = UploadRetry(mime, bytes)
-                    updateOptimistic(localId, failed = true)
-                    runningSince = 0L
-                    _state.value = _state.value.copy(
-                        sending = false,
-                        running = false,
-                        error = failure.message ?: "上传失败",
-                    )
-                },
+            var anySuccess = false
+            var captionDelivered = !includeCaptionOnFirst
+            var lastError: String? = null
+            val remainingFailed = mutableListOf<OpenClawUploadItem>()
+            items.forEachIndexed { index, item ->
+                val itemCaption = if (!captionDelivered && index == 0) caption else ""
+                client.uploadMedia(
+                    config.copy(conversationId = sessionKey),
+                    item.name,
+                    item.mime,
+                    itemCaption,
+                    item.bytes,
+                ).fold(
+                    onSuccess = {
+                        anySuccess = true
+                        if (itemCaption.isNotEmpty()) captionDelivered = true
+                    },
+                    onFailure = { failure ->
+                        lastError = failure.message ?: "上传失败"
+                        remainingFailed.add(item)
+                    },
+                )
+            }
+            if (requestGeneration != generation || _state.value.currentSessionKey != sessionKey) return@launch
+            if (remainingFailed.isEmpty()) {
+                failedUploads.remove(localId)
+                updateOptimistic(localId, failed = false)
+            } else {
+                failedUploads[localId] = UploadRetry(
+                    items = remainingFailed,
+                    caption = caption,
+                    includeCaptionOnFirst = !captionDelivered,
+                )
+                updateOptimistic(localId, failed = true)
+            }
+            if (!anySuccess) runningSince = 0L
+            _state.value = _state.value.copy(
+                sending = false,
+                running = anySuccess,
+                error = lastError,
             )
         }
     }
@@ -1284,8 +1304,14 @@ class OpenClawHomeStore(
         updateOptimistic(localId, failed = false, pending = true)
         val upload = failedUploads[localId]
         if (upload != null) {
-            uploadOptimistic(message.conversationId, localId, message.mediaName.orEmpty(),
-                upload.mime, upload.bytes, message.text, config)
+            uploadBatchOptimistic(
+                sessionKey = message.conversationId,
+                localId = localId,
+                items = upload.items,
+                caption = upload.caption,
+                includeCaptionOnFirst = upload.includeCaptionOnFirst,
+                config = config,
+            )
         } else {
             sendOptimistic(message.conversationId, localId, message.text, config)
         }
@@ -1439,8 +1465,11 @@ class OpenClawHomeStore(
                                     val wasActive = _state.value.liveActive
                                     streamRev = maxOf(streamRev, snap.rev)
                                     if (snap.active) {
+                                        liveFinalizeFallbackJob?.cancel()
+                                        liveFinalizeFallbackJob = null
                                         _state.value = _state.value.copy(
                                             liveActive = true,
+                                            liveFinishing = false,
                                             liveCompacting = snap.compacting,
                                             liveRunId = snap.runId,
                                             liveText = snap.text,
@@ -1449,16 +1478,25 @@ class OpenClawHomeStore(
                                             running = true,
                                         )
                                     } else if (wasActive) {
+                                        val nextReasoning = snap.reasoning.ifBlank { _state.value.liveReasoning }
+                                        val nextTools = if (snap.tools.isNotEmpty()) {
+                                            snap.tools.map { OpenClawToolStep(it.name, it.summary, it.at) }
+                                        } else {
+                                            _state.value.liveTools
+                                        }
+                                        val keepForHandoff = _state.value.liveText.isNotBlank() ||
+                                            nextReasoning.isNotBlank() ||
+                                            nextTools.isNotEmpty()
                                         _state.value = _state.value.copy(
                                             liveActive = false,
+                                            liveFinishing = keepForHandoff,
                                             liveCompacting = false,
-                                            liveReasoning = snap.reasoning.ifBlank { _state.value.liveReasoning },
-                                            liveTools = if (snap.tools.isNotEmpty()) {
-                                                snap.tools.map { OpenClawToolStep(it.name, it.summary, it.at) }
-                                            } else {
-                                                _state.value.liveTools
-                                            },
+                                            liveReasoning = nextReasoning,
+                                            liveTools = nextTools,
                                         )
+                                        if (keepForHandoff) {
+                                            scheduleLiveFinalizeFallback(generation, _state.value.currentSessionKey)
+                                        }
                                     }
                                 }
                             }
@@ -1535,8 +1573,11 @@ class OpenClawHomeStore(
                         val wasActive = _state.value.liveActive
                         streamRev = maxOf(streamRev, snap.rev)
                         if (snap.active) {
+                            liveFinalizeFallbackJob?.cancel()
+                            liveFinalizeFallbackJob = null
                             _state.value = _state.value.copy(
                                 liveActive = true,
+                                liveFinishing = false,
                                 liveCompacting = snap.compacting,
                                 liveRunId = snap.runId,
                                 liveText = snap.text,
@@ -1545,10 +1586,17 @@ class OpenClawHomeStore(
                                 running = true,
                             )
                         } else if (wasActive) {
+                            val keepForHandoff = _state.value.liveText.isNotBlank() ||
+                                _state.value.liveReasoning.isNotBlank() ||
+                                _state.value.liveTools.isNotEmpty()
                             _state.value = _state.value.copy(
                                 liveActive = false,
+                                liveFinishing = keepForHandoff,
                                 liveCompacting = false,
                             )
+                            if (keepForHandoff) {
+                                scheduleLiveFinalizeFallback(requestGeneration, sessionKey)
+                            }
                             checkNow()
                             loadSessions()
                         } else {
@@ -1765,22 +1813,30 @@ class OpenClawHomeStore(
                     } else msg
                 }
             } else mapped
-            appendMessages(enriched)
+            liveFinalizeFallbackJob?.cancel()
+            liveFinalizeFallbackJob = null
+            runningSince = 0L
+            // 原子化将终态消息写入列表并同步收起流式气泡，避免分两帧写入导致列表条目错位或跳底。
+            synchronized(lock) {
+                val merged = mergeMessages(_state.value.messages, enriched)
+                _state.value = _state.value.copy(
+                    messages = merged,
+                    running = false,
+                    liveActive = false,
+                    liveFinishing = false,
+                    liveCompacting = false,
+                    liveRunId = null,
+                    liveText = "",
+                    liveReasoning = "",
+                    liveTools = emptyList(),
+                )
+                _state.value.currentSessionKey?.let { persistMessageCache(it, merged) }
+            }
             val userViewingCurrentSession = appForeground && chatScreenVisible
             if (userViewingCurrentSession) {
                 // 当前会话的消息立即可见，同步推进已读时间，避免重启后被误判为未读。
                 markSeen(sessionKey ?: forCurrent.first().conversationId)
             }
-            runningSince = 0L
-            _state.value = _state.value.copy(
-                running = false,
-                liveActive = false,
-                liveCompacting = false,
-                liveRunId = null,
-                liveText = "",
-                liveReasoning = "",
-                liveTools = emptyList(),
-            )
             if (appForeground) {
                 loadSessions()
             }
@@ -1855,6 +1911,25 @@ class OpenClawHomeStore(
         runCatching { settings.saveCachedMessages(sessionKey, messages) }
     }
 
+    private fun scheduleLiveFinalizeFallback(expectedGeneration: Long, expectedSessionKey: String?) {
+        liveFinalizeFallbackJob?.cancel()
+        val activeScope = scope ?: return
+        liveFinalizeFallbackJob = activeScope.launch {
+            delay(LIVE_FINALIZE_GRACE_MS)
+            if (expectedGeneration != generation || _state.value.currentSessionKey != expectedSessionKey) return@launch
+            if (_state.value.liveFinishing && !_state.value.liveActive) {
+                _state.value = _state.value.copy(
+                    liveFinishing = false,
+                    liveCompacting = false,
+                    liveRunId = null,
+                    liveText = "",
+                    liveReasoning = "",
+                    liveTools = emptyList(),
+                )
+            }
+        }
+    }
+
     private fun appendMessages(incoming: List<OpenClawMessage>) {
         if (incoming.isEmpty()) return
         synchronized(lock) {
@@ -1862,6 +1937,76 @@ class OpenClawHomeStore(
             _state.value = _state.value.copy(messages = merged)
             _state.value.currentSessionKey?.let { persistMessageCache(it, merged) }
         }
+    }
+
+    /**
+     * 服务端 /history 返回的用户消息不含本地附件路径；重载历史时把本地缓存中同轮次用户消息的
+     * attachments 贴回对应的历史消息，并折叠同一批次多附件上传在服务端产生的多余占位用户条目。
+     */
+    private fun preserveLocalUserAttachments(
+        previous: List<OpenClawMessage>,
+        loaded: List<OpenClawMessage>,
+    ): List<OpenClawMessage> {
+        val localWithAttachments = previous.filter {
+            it.role == OpenClawMessage.Role.USER && it.resolvedAttachments().isNotEmpty()
+        }
+        if (localWithAttachments.isEmpty() || loaded.isEmpty()) return loaded
+        val usedLocalIndices = BooleanArray(localWithAttachments.size)
+        val result = ArrayList<OpenClawMessage>(loaded.size)
+        var skipSyntheticStubs = 0
+        var lastMergedTimestamp = 0L
+        for (msg in loaded) {
+            if (msg.role != OpenClawMessage.Role.USER) {
+                result.add(msg)
+                continue
+            }
+            val loadedTrimmed = msg.text.trim()
+            if (skipSyntheticStubs > 0 &&
+                loadedTrimmed == SYNTHETIC_FILE_CAPTION &&
+                (lastMergedTimestamp <= 0L || kotlin.math.abs(msg.timestamp - lastMergedTimestamp) <= ATTACHMENT_MATCH_WINDOW_MS)
+            ) {
+                skipSyntheticStubs -= 1
+                continue
+            }
+            if (msg.resolvedAttachments().isNotEmpty()) {
+                result.add(msg)
+                continue
+            }
+            val matchIndex = localWithAttachments.indices.firstOrNull { idx ->
+                if (usedLocalIndices[idx]) return@firstOrNull false
+                val local = localWithAttachments[idx]
+                val localTrimmed = local.text.trim()
+                val textMatches = localTrimmed == loadedTrimmed ||
+                    (localTrimmed.isEmpty() && loadedTrimmed == SYNTHETIC_FILE_CAPTION)
+                val timeMatches = msg.timestamp <= 0L || local.timestamp <= 0L ||
+                    kotlin.math.abs(msg.timestamp - local.timestamp) <= ATTACHMENT_MATCH_WINDOW_MS
+                textMatches && timeMatches
+            }
+            if (matchIndex != null) {
+                usedLocalIndices[matchIndex] = true
+                val local = localWithAttachments[matchIndex]
+                val resolved = local.resolvedAttachments()
+                val displayText = if (local.text.isBlank() && loadedTrimmed == SYNTHETIC_FILE_CAPTION) {
+                    ""
+                } else {
+                    msg.text
+                }
+                result.add(
+                    msg.copy(
+                        text = displayText,
+                        mediaName = local.mediaName ?: resolved.firstOrNull()?.name,
+                        attachments = resolved,
+                    ),
+                )
+                if (resolved.size > 1) {
+                    skipSyntheticStubs = resolved.size - 1
+                    lastMergedTimestamp = msg.timestamp
+                }
+            } else {
+                result.add(msg)
+            }
+        }
+        return result
     }
 
     private fun mergeMessages(
@@ -1880,6 +2025,9 @@ class OpenClawHomeStore(
         var activeForegroundSessionKey: String? = null
             internal set
 
+        private const val SYNTHETIC_FILE_CAPTION = "（用户发送了一个文件）"
+        private const val ATTACHMENT_MATCH_WINDOW_MS = 120_000L
+        private const val LIVE_FINALIZE_GRACE_MS = 4_000L
         private const val SESSION_POLL_MS = 3_000L
         private const val SESSION_POLL_SSE_MS = 30_000L
         private const val MESSAGE_POLL_MS = 10_000L

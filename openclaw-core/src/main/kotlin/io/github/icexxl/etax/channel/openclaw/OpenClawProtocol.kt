@@ -69,6 +69,15 @@ data class OpenClawToolStep(
     val at: Long = 0L,
 )
 
+/** 单条消息关联的附件元数据（支持多附件及本地发送缓存直开）。 */
+@Serializable
+data class OpenClawAttachment(
+    val name: String,
+    val mime: String = "",
+    val mediaUrl: String? = null,
+    val localPath: String? = null,
+)
+
 /** 本地展示用的消息模型，与线协议解耦。 */
 @Serializable
 data class OpenClawMessage(
@@ -82,6 +91,8 @@ data class OpenClawMessage(
     /** 附件来源（交给 /plugins/eta/file 代理下载）。 */
     val mediaUrl: String? = null,
     val mediaName: String? = null,
+    /** 多附件列表（优先于旧单附件字段 mediaUrl/mediaName）。 */
+    val attachments: List<OpenClawAttachment> = emptyList(),
     /** 可选：思考过程文本（折叠展示）。 */
     val reasoning: String? = null,
     /** 可选：工具调用步骤列表。 */
@@ -89,6 +100,19 @@ data class OpenClawMessage(
     /** 是否为正在生成的实时流式气泡。 */
     val streaming: Boolean = false,
 ) {
+    /** 统一返回消息的附件列表（兼容旧版单字段缓存与服务端单附件消息）。 */
+    fun resolvedAttachments(): List<OpenClawAttachment> = when {
+        attachments.isNotEmpty() -> attachments
+        !mediaUrl.isNullOrBlank() || !mediaName.isNullOrBlank() -> listOf(
+            OpenClawAttachment(
+                name = OpenClawMedia.displayName(mediaUrl, mediaName),
+                mime = OpenClawMedia.mimeOf(OpenClawMedia.displayName(mediaUrl, mediaName)),
+                mediaUrl = mediaUrl,
+            ),
+        )
+        else -> emptyList()
+    }
+
     @Serializable
     enum class Role { USER, ASSISTANT, SYSTEM }
 }

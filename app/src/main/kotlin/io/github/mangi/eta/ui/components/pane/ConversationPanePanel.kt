@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -103,6 +104,13 @@ import io.github.mangi.eta.ui.components.label
 import io.github.mangi.eta.ui.components.rememberGlassBackdrop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 @Stable
 /** 侧栏工作台上方独立的 OpenClaw 渠道入口卡片状态。 */
@@ -147,7 +155,11 @@ internal fun ConversationPanePanel(
     // state.conversations 已由 AgentAppState 按标题、预览与消息内容过滤。
     val query = state.searchQuery.trim()
     val isSearching = query.isNotBlank()
-    val groups = remember(state.conversations) { state.conversations.groupForDrawer() }
+    val zoneId = ZoneId.systemDefault()
+    val today = LocalDate.now(zoneId)
+    val groups = remember(state.conversations, today, zoneId) {
+        state.conversations.groupForDrawer(today = today, zoneId = zoneId)
+    }
     val containerColor = conversationPaneContainerColor()
     val paneBackdrop = rememberGlassBackdrop(containerColor)
     val barInsets = remember { PaneBarInsets() }
@@ -232,7 +244,7 @@ internal fun ConversationPanePanel(
                                 }
                             } else {
                                 groups.forEachIndexed { groupIndex, group ->
-                                    item(key = "section-${group.section}") {
+                                    item(key = "section-${group.section.stableKey}") {
                                         ConversationSectionHeader(
                                             group = group,
                                             isFirstSection = groupIndex == 0,
@@ -849,50 +861,123 @@ private fun EmptyConversations(isSearching: Boolean) {
     }
 }
 
-private data class ConversationDrawerGroup(
+internal data class ConversationDrawerGroup(
     val section: ConversationDrawerSection,
     val items: List<ConversationSummaryUi>,
 )
 
-private sealed interface ConversationDrawerSection {
-    data object Pinned : ConversationDrawerSection
-    data object Today : ConversationDrawerSection
-    data class Dated(val label: String) : ConversationDrawerSection
+internal sealed interface ConversationDrawerSection {
+    val stableKey: String
+
+    data object Pinned : ConversationDrawerSection {
+        override val stableKey: String = "pinned"
+    }
+
+    data object Today : ConversationDrawerSection {
+        override val stableKey: String = "today"
+    }
+
+    data object Yesterday : ConversationDrawerSection {
+        override val stableKey: String = "yesterday"
+    }
+
+    data class RecentDate(val date: LocalDate) : ConversationDrawerSection {
+        override val stableKey: String = "date-$date"
+    }
+
+    data object OlderThanWeek : ConversationDrawerSection {
+        override val stableKey: String = "older_than_week"
+    }
 }
 
 @Composable
-private fun ConversationDrawerGroup.localizedLabel(): String = when (val value = section) {
-    ConversationDrawerSection.Pinned -> stringResource(R.string.conversation_section_pinned)
-    ConversationDrawerSection.Today -> stringResource(R.string.conversation_section_today)
-    is ConversationDrawerSection.Dated -> value.label
+private fun ConversationDrawerGroup.localizedLabel(): String {
+    val resources = LocalResources.current
+    val locale = resources.configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
+    val today = LocalDate.now()
+    return when (val value = section) {
+        ConversationDrawerSection.Pinned -> stringResource(R.string.conversation_section_pinned)
+        ConversationDrawerSection.Today -> stringResource(R.string.conversation_section_today)
+        ConversationDrawerSection.Yesterday -> stringResource(R.string.time_yesterday)
+        is ConversationDrawerSection.RecentDate -> formatRecentDrawerDate(value.date, today, locale)
+        ConversationDrawerSection.OlderThanWeek -> stringResource(R.string.conversation_section_older_than_week)
+    }
 }
 
-private fun List<ConversationSummaryUi>.groupForDrawer(): List<ConversationDrawerGroup> {
-    if (isEmpty()) return emptyList()
-    val groups = mutableListOf<ConversationDrawerGroup>()
-    for (conversation in this) {
-        val section = conversation.drawerSection()
-        val last = groups.lastOrNull()
-        if (last?.section == section) {
-            groups[groups.lastIndex] = last.copy(items = last.items + conversation)
-        } else {
-            groups += ConversationDrawerGroup(section = section, items = listOf(conversation))
+internal fun formatRecentDrawerDate(
+    date: LocalDate,
+    today: LocalDate,
+    locale: Locale = Locale.getDefault(),
+): String {
+    val formatter = if (date.year == today.year) {
+        val pattern = when (locale.language) {
+            Locale.CHINESE.language -> "M月d日"
+            Locale.JAPANESE.language -> "M月d日"
+            Locale.KOREAN.language -> "M월 d일"
+            else -> "MMM d"
+        }
+        DateTimeFormatter.ofPattern(pattern, locale)
+    } else {
+        when (locale.language) {
+            Locale.CHINESE.language -> DateTimeFormatter.ofPattern("yyyy年M月d日", locale)
+            Locale.JAPANESE.language -> DateTimeFormatter.ofPattern("yyyy年M月d日", locale)
+            Locale.KOREAN.language -> DateTimeFormatter.ofPattern("yyyy년 M월 d일", locale)
+            else -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
         }
     }
-    return groups
+    return date.format(formatter)
 }
 
-private fun ConversationSummaryUi.drawerSection(): ConversationDrawerSection = when {
+internal fun List<ConversationSummaryUi>.groupForDrawer(
+    today: LocalDate = LocalDate.now(),
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): List<ConversationDrawerGroup> {
+    if (isEmpty()) return emptyList()
+    val buckets = linkedMapOf<ConversationDrawerSection, MutableList<ConversationSummaryUi>>()
+    for (conversation in this) {
+        val section = conversation.drawerSection(today = today, zoneId = zoneId)
+        buckets.getOrPut(section) { mutableListOf() }.add(conversation)
+    }
+    return buckets.entries
+        .sortedWith { (left, _), (right, _) -> compareDrawerSections(left, right) }
+        .map { (section, items) -> ConversationDrawerGroup(section = section, items = items) }
+}
+
+private fun ConversationSummaryUi.drawerSection(
+    today: LocalDate,
+    zoneId: ZoneId,
+): ConversationDrawerSection = when {
     isPinned -> ConversationDrawerSection.Pinned
-    isActiveRun || isUpdatedToday(updatedAtMillis) -> ConversationDrawerSection.Today
-    else -> ConversationDrawerSection.Dated(timeLabel)
+    isActiveRun || updatedAtMillis <= 0L -> ConversationDrawerSection.Today
+    else -> {
+        val targetDate = Instant.ofEpochMilli(updatedAtMillis).atZone(zoneId).toLocalDate()
+        val dayDelta = ChronoUnit.DAYS.between(targetDate, today)
+        when {
+            dayDelta <= 0L -> ConversationDrawerSection.Today
+            dayDelta == 1L -> ConversationDrawerSection.Yesterday
+            dayDelta in 2L..6L -> ConversationDrawerSection.RecentDate(targetDate)
+            else -> ConversationDrawerSection.OlderThanWeek
+        }
+    }
 }
 
-private fun isUpdatedToday(timestampMillis: Long): Boolean {
-    if (timestampMillis <= 0L) return true
-    val now = java.util.Calendar.getInstance()
-    val target = java.util.Calendar.getInstance().apply { timeInMillis = timestampMillis }
-    return now.get(java.util.Calendar.ERA) == target.get(java.util.Calendar.ERA) &&
-        now.get(java.util.Calendar.YEAR) == target.get(java.util.Calendar.YEAR) &&
-        now.get(java.util.Calendar.DAY_OF_YEAR) == target.get(java.util.Calendar.DAY_OF_YEAR)
+private fun compareDrawerSections(
+    left: ConversationDrawerSection,
+    right: ConversationDrawerSection,
+): Int {
+    val leftRank = left.sortRank()
+    val rightRank = right.sortRank()
+    if (leftRank != rightRank) return leftRank.compareTo(rightRank)
+    if (left is ConversationDrawerSection.RecentDate && right is ConversationDrawerSection.RecentDate) {
+        return right.date.compareTo(left.date)
+    }
+    return 0
+}
+
+private fun ConversationDrawerSection.sortRank(): Int = when (this) {
+    ConversationDrawerSection.Pinned -> 0
+    ConversationDrawerSection.Today -> 1
+    ConversationDrawerSection.Yesterday -> 2
+    is ConversationDrawerSection.RecentDate -> 3
+    ConversationDrawerSection.OlderThanWeek -> 4
 }

@@ -41,10 +41,10 @@ object OpenClawMarkdownExporter {
                     }
                     add(toolLines)
                 }
-                val fileLabel = message.mediaName?.takeIf { it.isNotBlank() }
-                    ?: message.mediaUrl?.takeIf { it.isNotBlank() }?.let { OpenClawMedia.displayName(it, null) }
-                if (fileLabel != null) {
-                    add("_附件：${fileLabel}_")
+                val attachmentNames = message.resolvedAttachments()
+                    .mapNotNull { it.name.trim().takeIf(String::isNotEmpty) }
+                if (attachmentNames.isNotEmpty()) {
+                    add("_附件：${attachmentNames.joinToString("、")}_")
                 }
                 message.text.trim().takeIf { it.isNotEmpty() }?.let(::add)
             }

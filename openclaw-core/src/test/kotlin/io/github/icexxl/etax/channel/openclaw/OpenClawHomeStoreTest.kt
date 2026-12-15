@@ -551,13 +551,19 @@ class OpenClawHomeStoreTest {
 
         val submitted = multiStore.uploadFiles(
             items = listOf(
-                OpenClawUploadItem("img1.png", "image/png", byteArrayOf(1)),
-                OpenClawUploadItem("doc.pdf", "application/pdf", byteArrayOf(2)),
+                OpenClawUploadItem("img1.png", "image/png", byteArrayOf(1), localPath = "/cache/sent-img1.png"),
+                OpenClawUploadItem("doc.pdf", "application/pdf", byteArrayOf(2), localPath = "/cache/sent-doc.pdf"),
             ),
             caption = "一起分析",
         )
         assertTrue(submitted)
-        assertEquals(2, multiStore.state.value.messages.size)
+        // 多附件合并为单条带附件列表的用户消息，避免第二个附件拆成另一条孤立消息
+        assertEquals(1, multiStore.state.value.messages.size)
+        val userMsg = multiStore.state.value.messages.single()
+        assertEquals("一起分析", userMsg.text)
+        assertEquals(2, userMsg.attachments.size)
+        assertEquals("/cache/sent-img1.png", userMsg.attachments[0].localPath)
+        assertEquals("/cache/sent-doc.pdf", userMsg.attachments[1].localPath)
         assertEquals("一起分析", api.uploadPayloads[0].text)
         api.uploadCalls[0].complete(Result.success(Unit))
         assertEquals(2, api.uploadCalls.size)
@@ -579,6 +585,63 @@ class OpenClawHomeStoreTest {
         assertTrue(activeSse.cancelled)
         assertFalse(multiStore.state.value.isRunActive)
         multiStore.stop()
+    }
+
+    @Test fun `stream end keeps liveFinishing handoff until final record arrives atomically`() {
+        api.enableSse = true
+        val sseStore = OpenClawHomeStore(api, settings)
+        sseStore.attach(scope)
+        sseStore.start()
+        api.agentCalls.single().complete(
+            Result.success(AgentsResponse(agents = listOf(AgentDto("a")), defaultAgentId = "a")),
+        )
+        val sessionKey = "agent:a:eta:direct:stream"
+        api.sessionCalls.single().result.complete(
+            Result.success(SessionsResponse(sessions = listOf(session(agentId = "a", key = sessionKey)))),
+        )
+        val activeSse = api.sseCalls.last()
+        activeSse.onEvent(
+            OpenClawSseEvent.Stream(
+                LiveStreamResponse(
+                    ok = true,
+                    sessionKey = sessionKey,
+                    active = true,
+                    rev = 1L,
+                    runId = "run-1",
+                    text = "很长的流式回复正文……",
+                ),
+            ),
+        )
+        assertTrue(sseStore.state.value.liveActive)
+        assertFalse(sseStore.state.value.liveFinishing)
+
+        // Stream(active=false) 先于 Record 到达时，liveFinishing 保持流式气泡不塌陷
+        activeSse.onEvent(
+            OpenClawSseEvent.Stream(
+                LiveStreamResponse(
+                    ok = true,
+                    sessionKey = sessionKey,
+                    active = false,
+                    rev = 2L,
+                    runId = "run-1",
+                    text = "很长的流式回复正文……",
+                ),
+            ),
+        )
+        assertFalse(sseStore.state.value.liveActive)
+        assertTrue(sseStore.state.value.liveFinishing)
+        assertEquals("很长的流式回复正文……", sseStore.state.value.liveText)
+
+        // Record 到达后，消息写入与 liveFinishing/liveText 清理在同一次状态更新里原子完成
+        activeSse.onEvent(
+            OpenClawSseEvent.Record(
+                OutboundRecord(seq = 30L, conversationId = sessionKey, role = "assistant", text = "很长的流式回复正文……完整版"),
+            ),
+        )
+        assertFalse(sseStore.state.value.liveFinishing)
+        assertEquals("", sseStore.state.value.liveText)
+        assertEquals("很长的流式回复正文……完整版", sseStore.state.value.messages.last().text)
+        sseStore.stop()
     }
 
     private fun session(agentId: String, key: String = "agent:$agentId:eta:direct:one") =

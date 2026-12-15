@@ -136,6 +136,38 @@ object OpenClawMedia {
         return last
     }
 
+    /**
+     * 将用户刚选中的待发附件落盘到 openclaw_media 缓存目录，
+     * 供气泡缩略图、全屏预览及系统 FileProvider 点击打开直接复用。
+     */
+    suspend fun saveLocalAttachment(
+        context: Context,
+        name: String,
+        bytes: ByteArray,
+    ): File? = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) return@withContext null
+        runCatching {
+            val dir = File(context.cacheDir, "openclaw_media").apply { mkdirs() }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+                .take(16)
+            val target = File(dir, "sent-$digest-${sanitize(name)}")
+            if (target.exists() && target.length() == bytes.size.toLong()) {
+                target.setLastModified(System.currentTimeMillis())
+                return@runCatching target
+            }
+            trimCache(dir)
+            val tmp = File(dir, "${target.name}.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+                throw IOException("本地附件缓存写入失败")
+            }
+            target
+        }.getOrNull()
+    }
+
     /** URL 摘要 + 清洗后的文件名，避免同名不同源互相覆盖。 */
     private fun cacheFileName(mediaUrl: String, name: String): String {
         val digest = MessageDigest.getInstance("SHA-256")

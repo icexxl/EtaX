@@ -112,4 +112,42 @@ class AgentOverlayVisibilityPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun virtualDisplayRoutesCollapsedStatusToLiveUpdateWhenSupported() {
+        assertTrue(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = true,
+                supportsLiveUpdate = true,
+                stageExpanded = false,
+                hasPendingConfirmation = false,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = false,
+                supportsLiveUpdate = true,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = true,
+                supportsLiveUpdate = false,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = true,
+                supportsLiveUpdate = true,
+                stageExpanded = true,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = true,
+                supportsLiveUpdate = true,
+                hasPendingConfirmation = true,
+            ),
+        )
+    }
 }
