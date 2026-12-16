@@ -41,10 +41,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import io.github.icexxl.etax.enhance.ocr.OcrTextLine
 import io.github.icexxl.etax.enhance.splash.SplashSkipController
 import io.github.icexxl.etax.enhance.wheel.WheelDriver
 import io.github.icexxl.etax.enhance.wheel.WheelOutcome
-import io.github.icexxl.etax.enhance.ocr.OcrTextLine
 import org.json.JSONObject
 
 class AgentAccessibilityService : AccessibilityService() {

@@ -13,12 +13,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class LoopbackAuthorizationReceiver(
     port: Int = CodexOAuth.CALLBACK_PORT,
-    rawCallbackPath: String = "/auth/callback",
     private val expectedIssuer: String? = OAuthProvider.OPENAI.issuer,
+    private val requireIssuer: Boolean = false,
 ) : AutoCloseable {
-    private val callbackPath: String = if (rawCallbackPath.startsWith("/")) rawCallbackPath else "/$rawCallbackPath"
     private val server = ServerSocket(port, 4, InetAddress.getByName("127.0.0.1")).apply { soTimeout = 1_000 }
-    val redirectUri: String = "http://127.0.0.1:${server.localPort}$callbackPath"
+    val redirectUri: String = "http://127.0.0.1:${server.localPort}/auth/callback"
 
     fun awaitCode(state: String, controller: AgentRunController): String {
         val deadline = System.nanoTime() + 600_000_000_000L
@@ -36,7 +35,7 @@ internal class LoopbackAuthorizationReceiver(
                             respond(
                                 socket,
                                 "200 OK",
-                                AppStrings.get(R.string.auth_callback_success_html, "授权已返回，请回到 EtaX 完成登录。"),
+                                AppStrings.get(R.string.auth_callback_success_html, "授权已返回，请回到 Eta 完成登录。"),
                             )
                         } catch (_: java.io.IOException) {
                             // 浏览器可能在回调后立即关闭标签页，已验证的授权码仍交给 Eta 换码。
@@ -48,7 +47,7 @@ internal class LoopbackAuthorizationReceiver(
                             respond(
                                 socket,
                                 "400 Bad Request",
-                                AppStrings.get(R.string.auth_callback_failed_html, "授权未完成，请回到 EtaX 重试。"),
+                                AppStrings.get(R.string.auth_callback_failed_html, "授权未完成，请回到 Eta 重试。"),
                             )
                         } catch (_: java.io.IOException) {
                             controller.throwIfCancelled()
@@ -82,9 +81,9 @@ internal class LoopbackAuthorizationReceiver(
             "oauth_callback_invalid",
             AppStrings.get(R.string.auth_err_callback_invalid, "登录回调无效"),
         )
-        if (!target.startsWith("$callbackPath?")) invalid()
-        val url = (redirectUri.substringBefore(callbackPath) + target).toHttpUrlOrNull() ?: invalid()
-        if (url.encodedPath != callbackPath || url.fragment != null) invalid()
+        if (!target.startsWith("/auth/callback?")) invalid()
+        val url = (redirectUri.substringBefore("/auth/callback") + target).toHttpUrlOrNull() ?: invalid()
+        if (url.encodedPath != "/auth/callback" || url.fragment != null) invalid()
         fun value(name: String): String? {
             val values = url.queryParameterValues(name)
             if (values.size > 1) invalid()
@@ -92,7 +91,9 @@ internal class LoopbackAuthorizationReceiver(
         }
         val receivedState = value("state") ?: invalid()
         if (!MessageDigest.isEqual(state.toByteArray(Charsets.UTF_8), receivedState.toByteArray(Charsets.UTF_8))) invalid()
-        value("iss")?.let { if (expectedIssuer != null && it != expectedIssuer) invalid() }
+        val receivedIssuer = value("iss")
+        if (requireIssuer && expectedIssuer != null && receivedIssuer == null) invalid()
+        if (receivedIssuer != null && expectedIssuer != null && receivedIssuer != expectedIssuer) invalid()
         value("error")?.let {
             throw ProviderAuthException(
                 "oauth_access_denied",
@@ -132,7 +133,7 @@ internal class LoopbackAuthorizationReceiver(
     }
 
     private fun respond(socket: Socket, status: String, message: String) {
-        val body = "<!doctype html><meta charset=utf-8><title>EtaX</title><p>$message</p>".toByteArray(Charsets.UTF_8)
+        val body = "<!doctype html><meta charset=utf-8><title>Eta</title><p>$message</p>".toByteArray(Charsets.UTF_8)
         val headers = "HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\n" +
             "Cache-Control: no-store\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\n\r\n"
         socket.getOutputStream().apply { write(headers.toByteArray(Charsets.US_ASCII)); write(body); flush() }

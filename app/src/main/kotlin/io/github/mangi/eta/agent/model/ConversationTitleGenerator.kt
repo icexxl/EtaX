@@ -7,8 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeout
-import org.json.JSONArray
-import org.json.JSONObject
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
 import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
@@ -27,8 +25,9 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 internal class ConversationTitleGenerator(
     private val loadConfig: suspend (String?) -> AgentModelClient.ModelConfig? =
         RuntimeConfigRepository::titleGeneratorConfig,
-    private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient =
-        ProviderClientFactory::getMeteredClient,
+    private val providerFor: (AgentModelClient.ModelConfig) -> AgentProviderClient = { config ->
+        ProviderClientFactory.getMeteredClient(config)
+    },
     private val timeoutMs: Long = TIMEOUT_MS,
 ) {
     suspend fun generate(
@@ -47,16 +46,16 @@ internal class ConversationTitleGenerator(
         snippet: String,
     ): String? = coroutineScope {
         val controller = AgentRunController()
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-            .put(AgentConversationCodec.userTextMessage(snippet))
+        val messages = listOf(
+            AgentMessage.system(SYSTEM_PROMPT),
+            AgentMessage.userText(snippet),
+        )
         // Provider 请求阻塞在 HTTP 流读取上，超时或上层取消时通过 controller 中止底层连接。
         val work = async(Dispatchers.IO) {
             val response = providerFor(config).complete(
                 ProviderRequest(
                     config = config,
                     messages = messages,
-                    tools = JSONArray(),
                     purpose = ProviderRequestPurpose.TITLE_GENERATION,
                 ),
                 controller,
@@ -68,7 +67,7 @@ internal class ConversationTitleGenerator(
                 }
             }
             if (response.stopReason != AssistantStopReason.END_TURN) return@async null
-            response.assistantMessage.optString("content")
+            response.assistantMessage.textContent
         }
         try {
             work.await()

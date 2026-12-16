@@ -6,11 +6,14 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
+import io.github.mangi.eta.data.model.McpOAuthCredential
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 /** MCP 凭据只以 Android Keystore 密文保存在 App 私有偏好中。 */
 internal class McpSecretStore(context: Context) {
@@ -18,83 +21,45 @@ internal class McpSecretStore(context: Context) {
         PREFERENCES_NAME,
         Context.MODE_PRIVATE,
     )
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     @Synchronized
-    fun bearerToken(serverId: String): String? = decryptPreference(tokenKey(serverId))
+    fun bearerToken(serverId: String): String? = decrypt(tokenKey(serverId))?.takeIf { it.isNotBlank() }
 
     @Synchronized
     fun setBearerToken(serverId: String, token: String) {
         val normalized = token.trim()
         if (normalized.isBlank()) {
-            clear(serverId)
+            clearBearerToken(serverId)
             return
         }
-        val payload = encryptString(normalized)
-        check(
-            preferences.edit()
-                .putString(tokenKey(serverId), payload)
-                .remove(secretKeyName(serverId))
-                .remove(oauthKeyName(serverId))
-                .commit(),
-        ) { AppStrings.get(R.string.repo_err_mcp_secret_save_failed, "MCP 凭据保存失败") }
+        encrypt(tokenKey(serverId), normalized)
     }
 
     @Synchronized
-    fun secret(serverId: String): String? =
-        decryptPreference(secretKeyName(serverId)) ?: bearerToken(serverId)
-
-    @Synchronized
-    fun setSecret(serverId: String, secret: String) {
-        val normalized = secret.trim()
-        if (normalized.isBlank()) {
-            clearStaticCredentials(serverId)
-            return
-        }
-        val payload = encryptString(normalized)
-        check(
-            preferences.edit()
-                .putString(secretKeyName(serverId), payload)
-                .remove(tokenKey(serverId))
-                .remove(oauthKeyName(serverId))
-                .commit(),
-        ) { AppStrings.get(R.string.repo_err_mcp_secret_save_failed, "MCP 凭据保存失败") }
-    }
-
-    @Synchronized
-    fun oauthStateJson(serverId: String): String? = decryptPreference(oauthKeyName(serverId))
-
-    @Synchronized
-    fun setOAuthStateJson(serverId: String, json: String) {
-        val normalized = json.trim()
-        if (normalized.isBlank()) {
-            clearOAuthState(serverId)
-            return
-        }
-        val payload = encryptString(normalized)
-        check(
-            preferences.edit()
-                .putString(oauthKeyName(serverId), payload)
-                .remove(tokenKey(serverId))
-                .remove(secretKeyName(serverId))
-                .commit(),
-        ) { AppStrings.get(R.string.repo_err_mcp_secret_save_failed, "MCP 凭据保存失败") }
-    }
-
-    @Synchronized
-    fun clearOAuthState(serverId: String) {
-        check(preferences.edit().remove(oauthKeyName(serverId)).commit()) {
+    fun clearBearerToken(serverId: String) {
+        check(preferences.edit().remove(tokenKey(serverId)).commit()) {
             AppStrings.get(R.string.repo_err_mcp_secret_delete_failed, "MCP 凭据删除失败")
         }
     }
 
     @Synchronized
-    fun clearStaticCredentials(serverId: String) {
-        check(
-            preferences.edit()
-                .remove(tokenKey(serverId))
-                .remove(secretKeyName(serverId))
-                .commit(),
-        ) {
+    fun oauthCredential(serverId: String): McpOAuthCredential? =
+        decrypt(oauthKey(serverId))?.let { plaintext ->
+            runCatching { json.decodeFromString<McpOAuthCredential>(plaintext) }.getOrNull()
+        }
+
+    @Synchronized
+    fun setOAuthCredential(serverId: String, credential: McpOAuthCredential) {
+        encrypt(oauthKey(serverId), json.encodeToString(credential))
+    }
+
+    @Synchronized
+    fun clearOAuthCredential(serverId: String) {
+        check(preferences.edit().remove(oauthKey(serverId)).commit()) {
             AppStrings.get(R.string.repo_err_mcp_secret_delete_failed, "MCP 凭据删除失败")
         }
     }
@@ -104,38 +69,39 @@ internal class McpSecretStore(context: Context) {
         check(
             preferences.edit()
                 .remove(tokenKey(serverId))
-                .remove(secretKeyName(serverId))
-                .remove(oauthKeyName(serverId))
+                .remove(oauthKey(serverId))
                 .commit(),
         ) {
             AppStrings.get(R.string.repo_err_mcp_secret_delete_failed, "MCP 凭据删除失败")
         }
     }
 
-    private fun decryptPreference(key: String): String? {
+    private fun decrypt(key: String): String? {
         val encoded = preferences.getString(key, null) ?: return null
-        return runCatching { decryptString(encoded) }.getOrNull()?.takeIf { it.isNotBlank() }
+        return runCatching {
+            val payload = Base64.decode(encoded, Base64.NO_WRAP)
+            require(payload.size > GCM_IV_BYTES)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                secretKey(),
+                GCMParameterSpec(GCM_TAG_BITS, payload, 0, GCM_IV_BYTES),
+            )
+            cipher.doFinal(payload, GCM_IV_BYTES, payload.size - GCM_IV_BYTES)
+                .toString(Charsets.UTF_8)
+        }.getOrNull()
     }
 
-    private fun encryptString(plain: String): String {
+    private fun encrypt(key: String, plaintext: String) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
         val payload = cipher.iv + encrypted
-        return Base64.encodeToString(payload, Base64.NO_WRAP)
-    }
-
-    private fun decryptString(encoded: String): String {
-        val payload = Base64.decode(encoded, Base64.NO_WRAP)
-        require(payload.size > GCM_IV_BYTES)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            secretKey(),
-            GCMParameterSpec(GCM_TAG_BITS, payload, 0, GCM_IV_BYTES),
-        )
-        return cipher.doFinal(payload, GCM_IV_BYTES, payload.size - GCM_IV_BYTES)
-            .toString(Charsets.UTF_8)
+        check(
+            preferences.edit()
+                .putString(key, Base64.encodeToString(payload, Base64.NO_WRAP))
+                .commit(),
+        ) { AppStrings.get(R.string.repo_err_mcp_secret_save_failed, "MCP 凭据保存失败") }
     }
 
     private fun secretKey(): SecretKey {
@@ -157,8 +123,7 @@ internal class McpSecretStore(context: Context) {
     }
 
     private fun tokenKey(serverId: String): String = "bearer_$serverId"
-    private fun secretKeyName(serverId: String): String = "secret_$serverId"
-    private fun oauthKeyName(serverId: String): String = "oauth_$serverId"
+    private fun oauthKey(serverId: String): String = "oauth_$serverId"
 
     private companion object {
         const val PREFERENCES_NAME = "eta_mcp_secrets"

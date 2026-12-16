@@ -1,7 +1,5 @@
 package io.github.mangi.eta.agent.mcp
 
-import io.github.icexxl.etax.enhance.mcp.McpAuthResolver
-import io.github.icexxl.etax.enhance.mcp.StaticMcpAuthResolver
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
@@ -12,15 +10,8 @@ internal object McpServerManager {
     fun discover(
         server: McpServerSetting,
         bearerToken: String?,
-    ): McpServerSetting = discover(
-        server = server,
-        authResolver = StaticMcpAuthResolver.from(server, bearerToken),
-    )
-
-    fun discover(
-        server: McpServerSetting,
-        authResolver: McpAuthResolver,
-    ): McpServerSetting = McpHttpClient(server, authResolver).use { client ->
+        onUnauthorizedRefresh: ((rejectedToken: String) -> String?)? = null,
+    ): McpServerSetting = McpHttpClient(server, bearerToken, onUnauthorizedRefresh).use { client ->
         val discovery = client.discoverTools()
         discovery.truncation?.let { reason ->
             AndroidAgentLogger.warn(
@@ -33,7 +24,6 @@ internal object McpServerManager {
         server.copy(
             tools = discovery.tools,
             enabledToolNames = server.enabledToolNames.intersect(availableNames),
-            approvalOverrides = server.approvalOverrides.filterKeys { it in availableNames },
             lastRefreshedAt = refreshedAt,
             lastProtocolVersion = discovery.protocolVersion,
             toolsExpireAt = discovery.cacheTtlMs?.let { ttl ->
@@ -47,7 +37,12 @@ internal object McpServerManager {
         val server = requireNotNull(McpServerRepository.serverById(serverId)) {
             AppStrings.get(R.string.mcp_err_server_not_found, "MCP 服务器不存在")
         }
-        val refreshed = discover(server, McpServerRepository.resolveAuthResolver(server))
+        val accessToken = McpOAuthManager.resolveAccessToken(server)
+        val refreshed = discover(
+            server = server,
+            bearerToken = accessToken,
+            onUnauthorizedRefresh = { rejected -> McpOAuthManager.refreshOnUnauthorized(server, rejected) },
+        )
         McpServerRepository.update(refreshed)
         return refreshed
     }

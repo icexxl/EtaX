@@ -37,6 +37,7 @@ internal class MeteredProviderClient(
     ) -> Unit = { p, m, s, i, o, c, r ->
         UsageLedgerStore.recordUsage(p, m, s, i, o, c, r)
     },
+    private val sourceOverride: String? = null,
 ) : AgentProviderClient {
     override val id: String
         get() = delegate.id
@@ -79,17 +80,20 @@ internal class MeteredProviderClient(
         }
     }
 
-    private fun resolveSource(request: ProviderRequest): String = when (request.purpose) {
-        ProviderRequestPurpose.CHAT -> {
-            if (!request.config.subagentTools && request.sessionId.contains("-subagent-")) {
-                "subagent"
-            } else {
-                "chat"
+    private fun resolveSource(request: ProviderRequest): String {
+        sourceOverride?.let { return it }
+        return when (request.purpose) {
+            ProviderRequestPurpose.CHAT -> {
+                if (!request.config.subagentTools && request.sessionId.contains("-subagent-")) {
+                    "subagent"
+                } else {
+                    "chat"
+                }
             }
+            ProviderRequestPurpose.TITLE_GENERATION -> "title"
+            ProviderRequestPurpose.COMPACTION -> "compaction"
+            ProviderRequestPurpose.TRANSCRIPT_REFINE -> "speech"
+            ProviderRequestPurpose.REPLY_REWRITE -> "rewrite"
         }
-        ProviderRequestPurpose.TITLE_GENERATION -> "title"
-        ProviderRequestPurpose.COMPACTION -> "compaction"
-        ProviderRequestPurpose.TRANSCRIPT_REFINE -> "speech"
-        ProviderRequestPurpose.REPLY_REWRITE -> "rewrite"
     }
 }

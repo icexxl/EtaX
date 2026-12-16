@@ -24,7 +24,6 @@ import io.github.mangi.eta.data.model.selectedOrFirstModel
 import io.github.mangi.eta.data.model.withApiKey
 import io.github.mangi.eta.data.model.withModels
 import io.github.mangi.eta.data.model.withSortOrder
-import io.github.mangi.eta.data.model.withSystemPrompt
 import io.github.mangi.eta.data.provider.BuiltinProviders
 import io.github.mangi.eta.data.provider.OfficialModelCatalog
 import io.github.mangi.eta.data.provider.ProviderSourceRegistry
@@ -115,6 +114,20 @@ internal object ProviderRepository {
         )
     }
 
+    suspend fun reorderProviders(ids: List<String>) {
+        if (ids.isEmpty()) return
+        mutationMutex.withLock {
+            val currentIds = allProviders().map(ProviderSetting::id)
+            val currentSet = currentIds.toSet()
+            val requested = ids.distinct().filter { it in currentSet }
+            val requestedSet = requested.toSet()
+            val reordered = requested + currentIds.filterNot { it in requestedSet }
+            if (reordered != currentIds) {
+                dao().updateProviderSortOrders(reordered)
+            }
+        }
+    }
+
     suspend fun deleteProvider(id: String) {
         val deleted = mutationMutex.withLock {
             val provider = providerById(id) ?: return@withLock false
@@ -182,12 +195,7 @@ internal object ProviderRepository {
                     seedOfficialModelsIfEmpty(provider.withSortOrder(nextOrder + index))
                 })
             }
-            // 将尚未自定义过的旧版默认提示词（"你是 Eta，..."）无损升级为 EtaX 默认提示词
-            current.filter {
-                it.systemPrompt?.trim() == BuiltinProviders.LEGACY_DEFAULT_SYSTEM_PROMPT
-            }.forEach { provider ->
-                dao().updateProvider(provider.withSystemPrompt(BuiltinProviders.DEFAULT_SYSTEM_PROMPT).toEntity())
-            }
+            dao().clearLegacySystemPrompts(BuiltinProviders.LEGACY_DEFAULT_SYSTEM_PROMPTS)
             val appliedRevision = SettingsDataStore.officialModelCatalogRevision()
             if (appliedRevision < OfficialModelCatalog.CURRENT_REVISION) {
                 if (appliedRevision < 2) {

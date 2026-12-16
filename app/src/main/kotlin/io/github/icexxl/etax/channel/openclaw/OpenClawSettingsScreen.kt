@@ -25,12 +25,12 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Tune
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Notifications
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.Waiting
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,7 +57,9 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -256,13 +258,13 @@ internal fun OpenClawSettingsScreen(
                         backgroundSleep = checked
                         settings.saveBackgroundSleepEnabled(checked)
                     },
-                    startAction = { OpenClawSettingsIcon(Icons.Rounded.PowerSettingsNew) },
+                    startAction = { OpenClawSettingsIcon(MiuixIcons.Symbol.Waiting) },
                 )
                 if (!notificationsGranted) {
                     BasicComponent(
                         title = "未授予通知权限",
                         summary = "授权后可接收 OpenClaw 新消息提醒并支持通知栏快捷回复",
-                        startAction = { OpenClawSettingsIcon(Icons.Rounded.NotificationsActive) },
+                        startAction = { OpenClawSettingsIcon(MiuixIcons.Symbol.Notifications) },
                         endActions = {
                             TextButton(
                                 text = "授权",
@@ -279,7 +281,7 @@ internal fun OpenClawSettingsScreen(
                         channelImportance < NotificationManager.IMPORTANCE_HIGH -> "通知已开启（若无顶部横幅，请在系统通知渠道中开启横幅提醒）"
                         else -> "高优先级渠道已就绪，点击立即测试横幅、提示音与快捷回复"
                     },
-                    startAction = { OpenClawSettingsIcon(Icons.Rounded.NotificationsActive) },
+                    startAction = { OpenClawSettingsIcon(MiuixIcons.Symbol.Notifications) },
                     endActions = {
                         TextButton(
                             text = "测试",
@@ -306,7 +308,7 @@ internal fun OpenClawSettingsScreen(
                 BasicComponent(
                     title = "测试服务端 FCM 推送",
                     summary = "通过网关向 Google FCM 发送真实推送，验证后台离线唤醒链路",
-                    startAction = { OpenClawSettingsIcon(Icons.Rounded.NotificationsActive) },
+                    startAction = { OpenClawSettingsIcon(MiuixIcons.Symbol.Notifications) },
                     enabled = !testingFcmPush,
                     endActions = {
                         TextButton(
@@ -354,7 +356,7 @@ internal fun OpenClawSettingsScreen(
                 ArrowPreference(
                     title = "系统通知渠道设置",
                     summary = "检查横幅通知、响铃震动与锁屏显示（ColorOS 建议开启横幅）",
-                    startAction = { OpenClawSettingsIcon(Icons.Rounded.Tune) },
+                    startAction = { OpenClawSettingsIcon(MiuixIcons.Symbol.Tune) },
                     onClick = {
                         notifier.ensureChannel()
                         val channelIntent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
@@ -396,17 +398,10 @@ internal fun OpenClawSettingsScreen(
                                 .plus(agent.channels.takeIf { it.isNotEmpty() }?.joinToString("/") ?: "无渠道绑定")
                                 .joinToString(" · "),
                             startAction = {
-                                Icon(
-                                    imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                                    contentDescription = null,
-                                    tint = if (checked) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurfaceVariantActions
-                                    },
-                                    modifier = Modifier
-                                        .padding(end = 8.dp)
-                                        .size(22.dp),
+                                Checkbox(
+                                    state = ToggleableState(checked),
+                                    onClick = null,
+                                    modifier = Modifier.padding(end = 8.dp),
                                 )
                             },
                             onClick = {
@@ -435,9 +430,9 @@ private fun android.content.Context.hasNotificationPermission(): Boolean =
         PackageManager.PERMISSION_GRANTED
 
 @Composable
-private fun OpenClawSettingsIcon(icon: ImageVector) {
+private fun OpenClawSettingsIcon(icon: VariableSymbol) {
     Icon(
-        imageVector = icon,
+        painter = rememberSymbolPainter(icon),
         contentDescription = null,
         modifier = Modifier
             .padding(end = 8.dp)

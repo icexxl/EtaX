@@ -38,6 +38,7 @@ class MainActivityLaunchRequestsTest {
             archivedConversation = ArchivedConversationRequest("source", "archive"),
             speechSettings = true,
             terminal = true,
+            mcpServerHost = true,
         )
 
         val restored = MainActivityLaunchRequests.restore(
@@ -65,6 +66,10 @@ class MainActivityLaunchRequestsTest {
         assertEquals(
             MainActivityLaunchRequests(terminal = true),
             restored.accept(Intent(MainActivity.ACTION_OPEN_TERMINAL)),
+        )
+        assertEquals(
+            MainActivityLaunchRequests(mcpServerHost = true),
+            restored.accept(Intent(MainActivity.ACTION_OPEN_MCP_SERVER_HOST)),
         )
         assertEquals(
             MainActivityLaunchRequests(speechSettings = true),
@@ -143,8 +148,8 @@ class MainActivityLaunchRequestsTest {
     }
 
     @Test
-    fun `OpenClaw通知深链支持消费防重放与无action兼容`() {
-        val sessionKey = "agent:jarvis:eta:direct:c_123456"
+    fun openClawSessionLaunchRequestIsAcceptedOnce() {
+        val sessionKey = "agent:main:eta:direct:test"
         val actionIntent = Intent(MainActivity.ACTION_OPEN_OPENCLAW_SESSION)
             .putExtra(MainActivity.EXTRA_OPENCLAW_SESSION, sessionKey)
         val accepted = MainActivityLaunchRequests.restore(null, actionIntent)

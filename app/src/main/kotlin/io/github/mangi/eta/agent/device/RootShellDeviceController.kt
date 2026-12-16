@@ -812,6 +812,8 @@ internal class RootShellDeviceController(
         displayId: Int = Display.DEFAULT_DISPLAY,
     ): String {
         val normalized = button.uppercase()
+        // 先校验按键名，否则无效值会落到末尾的 Root 检查，被误报为无障碍未连接
+        if (normalized !in PRESS_KEY_BUTTONS) return invalidPressKeyButton()
         val isShell = VirtualDisplayController.isShellDisplay(displayId)
         if (normalized == "PASTE" && !rootAvailable() && !isShell) return rootRequired()
         if (isShell) {
@@ -913,7 +915,7 @@ internal class RootShellDeviceController(
                 "cmd statusbar expand-settings",
                 "press_key",
             ).let { JSONObject(it).put("button", normalized).toString() }
-            else -> return errorJson("INVALID_ARGUMENT", "button 仅支持 BACK/HOME/ENTER/RECENTS/PASTE/NOTIFICATIONS/QUICK_SETTINGS")
+            else -> return invalidPressKeyButton()
         }
         return inputCommand("${inputCommandPrefix(displayId)} keyevent $keyCode", "press_key")
     }
@@ -1189,6 +1191,7 @@ internal class RootShellDeviceController(
             )
         }
         val excludedPackages = screenshotExcludedPackages()
+        // 优先逐窗口截图以排除 EtaX 浮层。
         val service = AgentAccessibilityService.current()
         if (service != null) {
             val captureStartedAt = SystemClock.elapsedRealtime()
@@ -1272,6 +1275,7 @@ internal class RootShellDeviceController(
         logger.debug {
             "Agent device action=capture_screenshot outcome=fallback source=root"
         }
+        // 无需排除入口窗口时才回退 root screencap；否则宁可返回无图，也不把错误浮窗交给模型。
         val result = runSuBytes("screencap -p", timeoutSeconds = 8)
         if (result.exitCode != 0 || result.output.isEmpty()) {
             logger.warn(
@@ -1855,6 +1859,9 @@ internal class RootShellDeviceController(
 
     private fun rootRequired(): String = errorJson("ROOT_REQUIRED", "此操作需要设备 Root 权限")
 
+    private fun invalidPressKeyButton(): String =
+        errorJson("INVALID_ARGUMENT", "button 仅支持 ${PRESS_KEY_BUTTONS.joinToString("/")}")
+
     private fun scrollErrorJson(
         tool: String,
         direction: ScrollDirection?,
@@ -2073,5 +2080,6 @@ internal class RootShellDeviceController(
         private const val MAX_REPLACE_TEXT_CHARS = 4_000
         private const val MAX_CLIPBOARD_TEXT_CHARS = 20_000
         private val ROOT_OBSERVATION_IDS = AtomicLong(0)
+        private val PRESS_KEY_BUTTONS = setOf("BACK", "HOME", "ENTER", "RECENTS", "PASTE", "NOTIFICATIONS", "QUICK_SETTINGS")
     }
 }

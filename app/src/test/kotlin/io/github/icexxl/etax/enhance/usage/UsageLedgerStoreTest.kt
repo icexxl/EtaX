@@ -1,7 +1,10 @@
 package io.github.icexxl.etax.enhance.usage
 
+import io.github.mangi.eta.agent.model.AgentAssistantBlock
+import io.github.mangi.eta.agent.model.AgentMessage
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
+import io.github.mangi.eta.agent.model.provider.AssistantStopReason
 import io.github.mangi.eta.agent.model.provider.EndpointKind
 import io.github.mangi.eta.agent.model.provider.ProviderCapabilities
 import io.github.mangi.eta.agent.model.provider.ProviderEvent
@@ -10,8 +13,6 @@ import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
 import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -58,12 +59,7 @@ class UsageLedgerStoreTest {
             override val id: String = "fake-delegate"
             override val capabilities = ProviderCapabilities(
                 endpoint = EndpointKind.CHAT_COMPLETIONS,
-                streamingText = true,
-                streamingToolCalls = true,
-                imageInput = false,
                 toolResultImages = false,
-                strictTools = false,
-                parallelToolCalls = true,
             )
 
             override fun complete(
@@ -78,18 +74,21 @@ class UsageLedgerStoreTest {
                     ),
                 )
                 return ProviderResponse(
-                    assistantMessage = JSONObject()
-                        .put("role", "assistant")
-                        .put("content", "Title")
-                        .put("finish_reason", "stop"),
+                    assistantMessage = AgentMessage.Assistant(
+                        blocks = listOf(AgentAssistantBlock.Text("Title")),
+                        stopReason = AssistantStopReason.END_TURN,
+                    ),
                 )
             }
         }
-        val metered = MeteredProviderClient(delegate) { _, _, source, i, o, _, _ ->
-            capturedSource = source
-            capturedIn = i
-            capturedOut = o
-        }
+        val metered = MeteredProviderClient(
+            delegate = delegate,
+            recordSink = { _, _, source, i, o, _, _ ->
+                capturedSource = source
+                capturedIn = i
+                capturedOut = o
+            },
+        )
         val cfg = AgentModelClient.ModelConfig(
             providerId = "p1",
             providerName = "TestProvider",
@@ -101,8 +100,8 @@ class UsageLedgerStoreTest {
         metered.complete(
             ProviderRequest(
                 config = cfg,
-                messages = JSONArray(),
-                tools = JSONArray(),
+                messages = emptyList(),
+                tools = emptyList(),
                 purpose = ProviderRequestPurpose.TITLE_GENERATION,
             ),
             AgentRunController(),

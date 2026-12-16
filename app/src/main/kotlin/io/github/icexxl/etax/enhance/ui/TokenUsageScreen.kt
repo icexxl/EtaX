@@ -14,9 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Insights
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.DigitalStatistics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,7 +88,7 @@ internal fun TokenUsageScreen(
         scrollBehavior = scrollBehavior,
         actions = {
             TopBarActionButton(
-                icon = Icons.Rounded.DeleteOutline,
+                icon = MiuixIcons.Symbol.Delete,
                 contentDescription = stringResource(R.string.token_usage_clear),
                 onClick = { confirmClear = true },
             )
@@ -195,7 +195,7 @@ internal fun TokenUsageScreen(
                                 ListEmptyState(
                                     title = stringResource(R.string.token_usage_empty_title),
                                     summary = stringResource(R.string.token_usage_empty_summary),
-                                    icon = Icons.Rounded.Insights,
+                                    icon = MiuixIcons.Symbol.DigitalStatistics,
                                 )
                             }
                         } else {
@@ -226,7 +226,7 @@ internal fun TokenUsageScreen(
                                 ListEmptyState(
                                     title = stringResource(R.string.token_usage_empty_title),
                                     summary = stringResource(R.string.token_usage_empty_summary),
-                                    icon = Icons.Rounded.Insights,
+                                    icon = MiuixIcons.Symbol.DigitalStatistics,
                                 )
                             }
                         } else {
@@ -255,7 +255,7 @@ internal fun TokenUsageScreen(
                                 ListEmptyState(
                                     title = stringResource(R.string.token_usage_empty_title),
                                     summary = stringResource(R.string.token_usage_empty_summary),
-                                    icon = Icons.Rounded.Insights,
+                                    icon = MiuixIcons.Symbol.DigitalStatistics,
                                 )
                             }
                         } else {

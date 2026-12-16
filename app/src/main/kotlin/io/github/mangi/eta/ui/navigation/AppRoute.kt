@@ -30,22 +30,6 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object Skills : AppRoute
 
-    /** OpenClaw 渠道：与模型对话并列的独立 agent 聊天模式。 */
-    @Serializable
-    data object OpenClaw : AppRoute
-
-    /** 免 Root 虚拟屏设置与状态页。 */
-    @Serializable
-    data object VirtualScreen : AppRoute
-
-    /** 应用访问限制黑名单设置页。 */
-    @Serializable
-    data object AppAccessSettings : AppRoute
-
-    /** 全源 Token 用量与耗时统计页。 */
-    @Serializable
-    data object TokenUsage : AppRoute
-
     @Serializable
     data object ScheduledTasks : AppRoute
 
@@ -137,17 +121,35 @@ sealed interface AppRoute : NavKey {
     data object McpServers : AppRoute
 
     @Serializable
-    data object McpCatalog : AppRoute
+    data class McpServerDetail(val serverId: String) : AppRoute
 
     @Serializable
-    data class McpServerDetail(val serverId: String) : AppRoute
+    data object McpServerHost : AppRoute
+
+    @Serializable
+    data object McpServerCalls : AppRoute
+
+    @Serializable
+    data object OpenClaw : AppRoute
+
+    @Serializable
+    data object VirtualScreen : AppRoute
+
+    @Serializable
+    data object AppAccessSettings : AppRoute
+
+    @Serializable
+    data object TokenUsage : AppRoute
 
     @Serializable
     data class ModelProviderDetail(val providerId: String) : AppRoute
 
     @Serializable
-    data class ModelProviderNew(val providerType: NewProviderType) : AppRoute
+    data class ModelProviderNew(val providerType: NewProviderType = NewProviderType.Custom) : AppRoute
+
+    @Serializable
+    data class ModelEditor(val providerId: String, val modelId: String? = null) : AppRoute
 }
 
 @Serializable
-enum class NewProviderType { OpenAiCompatible, Anthropic, Gemini }
+enum class NewProviderType { Custom, OpenAiCompatible, Anthropic, Gemini }

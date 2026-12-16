@@ -11,27 +11,48 @@ internal object McpProtocolMode {
 internal object McpAuthorizationType {
     const val NONE = "none"
     const val BEARER = "bearer"
-    const val API_KEY = "api_key"
-    const val OAUTH2 = "oauth2"
+    const val OAUTH = "oauth"
 }
 
+/** 单个 MCP 服务器的 OAuth 2.1 加密凭据快照；仅保存于 Android Keystore 密文存储中。 */
 @Serializable
-internal enum class McpSecretPlacement {
-    HEADER,
-    QUERY,
-}
+internal data class McpOAuthCredential(
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val expiresAt: Long? = null,
+    val scope: String = "",
+    val clientId: String = "",
+    val clientSecret: String = "",
+    val tokenEndpointAuthMethod: String = "none",
+    val issuer: String = "",
+    val authorizationEndpoint: String = "",
+    val tokenEndpoint: String = "",
+    val revocationEndpoint: String? = null,
+    val resource: String = "",
+    val customClientId: String = "",
+    val customClientSecret: String = "",
+    val customScope: String = "",
+    val needsReauthorization: Boolean = false,
+) {
+    val isAuthorized: Boolean
+        get() = !needsReauthorization && accessToken.isNotBlank()
 
-/** 仅保存非敏感认证元数据；真实密钥/Token 严禁写入此结构。 */
-@Serializable
-internal data class McpAuthConfig(
-    val placement: McpSecretPlacement = McpSecretPlacement.HEADER,
-    val paramName: String = "Authorization",
-    val valuePrefix: String = "Bearer ",
-    val oauthClientId: String = "",
-    val oauthScope: String = "",
-    val oauthCallbackPort: Int = 0,
-    val oauthAuthServerMetadataUrl: String = "",
-)
+    fun isExpiredOrExpiring(nowMillis: Long, marginMillis: Long = 60_000L): Boolean {
+        val expiry = expiresAt ?: return false
+        return expiry <= nowMillis + marginMillis
+    }
+
+    fun withoutTokens(needsReauth: Boolean = true): McpOAuthCredential = copy(
+        accessToken = "",
+        refreshToken = "",
+        expiresAt = null,
+        needsReauthorization = needsReauth,
+    )
+
+    override fun toString(): String =
+        "McpOAuthCredential(authorized=$isAuthorized, hasRefresh=${refreshToken.isNotBlank()}, " +
+            "needsReauthorization=$needsReauthorization)"
+}
 
 internal enum class McpDiscoveryTruncation(val wireValue: String) {
     TOOL_LIMIT("tool_limit"),
@@ -74,9 +95,6 @@ internal data class McpServerSetting(
     val lastProtocolVersion: String? = null,
     val toolsExpireAt: Long? = null,
     val toolsTruncationReason: McpDiscoveryTruncation? = null,
-    val presetId: String = "",
-    val authConfig: McpAuthConfig = McpAuthConfig(),
-    val approvalOverrides: Map<String, Boolean> = emptyMap(),
 ) {
     val activeTools: List<McpToolDefinition>
         get() = if (!enabled) {

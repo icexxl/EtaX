@@ -13,14 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Tv
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Forward
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Security2
+import top.yukonga.miuix.kmp.icon.symbol.SmallWindow
+import top.yukonga.miuix.kmp.icon.symbol.Waiting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -97,7 +98,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                         VScreenBackend.State.NOT_RUNNING -> "请先打开 Stellar 启动本地服务，再返回此页刷新"
                         VScreenBackend.State.NOT_INSTALLED -> "基于 Agent-VScreen 的 Stellar 独立服务，无需 Root 即可创建后台副屏"
                     },
-                    startAction = { VScreenIcon(Icons.Rounded.Shield) },
+                    startAction = { VScreenIcon(MiuixIcons.Symbol.Security2) },
                     endActions = { StatusBadge(text = statusBadge, color = statusColor) },
                 )
                 when (state) {
@@ -105,7 +106,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                         ArrowPreference(
                             title = "获取 Stellar",
                             summary = "前往 GitHub 下载并安装 Stellar 独立服务",
-                            startAction = { VScreenIcon(Icons.AutoMirrored.Rounded.OpenInNew) },
+                            startAction = { VScreenIcon(MiuixIcons.Symbol.Forward) },
                             onClick = {
                                 runCatching {
                                     context.startActivity(
@@ -119,7 +120,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                         ArrowPreference(
                             title = "授权 EtaX",
                             summary = "向 Stellar 请求后台副屏授权",
-                            startAction = { VScreenIcon(Icons.Rounded.Shield) },
+                            startAction = { VScreenIcon(MiuixIcons.Symbol.Security2) },
                             onClick = { VScreenBackend.requestPermission() },
                         )
                     }
@@ -127,7 +128,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                         ArrowPreference(
                             title = "打开 Stellar",
                             summary = "在 Stellar 中查看服务状态或管理授权",
-                            startAction = { VScreenIcon(Icons.AutoMirrored.Rounded.OpenInNew) },
+                            startAction = { VScreenIcon(MiuixIcons.Symbol.Forward) },
                             onClick = { VScreenBackend.openManager(context) },
                         )
                     }
@@ -135,7 +136,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                 BasicComponent(
                     title = "重新检测状态",
                     summary = "手动刷新 Stellar 连接与授权状态",
-                    startAction = { VScreenIcon(Icons.Rounded.Refresh) },
+                    startAction = { VScreenIcon(MiuixIcons.Symbol.Refresh) },
                     onClick = {
                         VScreenBackend.refresh()
                         result = "已刷新 Stellar 状态"
@@ -162,7 +163,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                     } else {
                         "Agent 启动虚拟屏任务时会自动创建，也可在此手动连接测试"
                     },
-                    startAction = { VScreenIcon(Icons.Rounded.Tv, enabled = state == VScreenBackend.State.READY) },
+                    startAction = { VScreenIcon(MiuixIcons.Symbol.SmallWindow, enabled = state == VScreenBackend.State.READY) },
                     endActions = {
                         StatusBadge(
                             text = if (screen.active) "运行中" else "空闲",
@@ -200,7 +201,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                             Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                         }
                     },
-                    startAction = { VScreenIcon(Icons.Rounded.History) },
+                    startAction = { VScreenIcon(MiuixIcons.Symbol.Waiting) },
                     enabled = agentPrefs != null,
                 )
                 BasicComponent(
@@ -208,7 +209,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                     summary = "复用已有副屏或创建新的免 Root 虚拟屏",
                     startAction = {
                         VScreenIcon(
-                            icon = Icons.Rounded.PlayArrow,
+                            icon = MiuixIcons.Symbol.Play,
                             enabled = !busy && state == VScreenBackend.State.READY,
                         )
                     },
@@ -232,7 +233,7 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
                     summary = "释放当前通过 Stellar 托管的虚拟显示实例",
                     startAction = {
                         VScreenIcon(
-                            icon = Icons.Rounded.Close,
+                            icon = MiuixIcons.Symbol.Close1,
                             enabled = !busy && state == VScreenBackend.State.READY,
                         )
                     },
@@ -292,11 +293,11 @@ internal fun VScreenSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modi
 
 @Composable
 private fun VScreenIcon(
-    icon: ImageVector,
+    icon: VariableSymbol,
     enabled: Boolean = true,
 ) {
     Icon(
-        imageVector = icon,
+        painter = rememberSymbolPainter(icon),
         contentDescription = null,
         modifier = Modifier
             .padding(end = 8.dp)

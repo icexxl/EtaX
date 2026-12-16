@@ -17,9 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Lock
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Security2
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,7 +136,7 @@ internal fun AppAccessSettingsScreen(
                     onCheckedChange = { includeSystemApps = it },
                     startAction = {
                         Icon(
-                            imageVector = Icons.Rounded.Lock,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Security2),
                             contentDescription = null,
                             modifier = Modifier.size(22.dp),
                             tint = MiuixTheme.colorScheme.primary,
@@ -168,7 +169,7 @@ internal fun AppAccessSettingsScreen(
                     ListEmptyState(
                         title = stringResource(R.string.app_access_empty_title),
                         summary = stringResource(R.string.app_access_empty_summary),
-                        icon = Icons.Rounded.Android,
+                        icon = MiuixIcons.Symbol.GridView,
                     )
                 }
             }

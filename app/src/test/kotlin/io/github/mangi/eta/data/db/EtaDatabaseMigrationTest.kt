@@ -65,6 +65,12 @@ class EtaDatabaseMigrationTest {
                 EtaDatabase.MIGRATION_28_29,
                 EtaDatabase.MIGRATION_29_30,
                 EtaDatabase.MIGRATION_30_31,
+                EtaDatabase.MIGRATION_31_32,
+                EtaDatabase.MIGRATION_32_33,
+                EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35,
+                EtaDatabase.MIGRATION_35_36,
+                EtaDatabase.MIGRATION_36_37,
             )
             .build()
         try {
@@ -127,9 +133,34 @@ class EtaDatabaseMigrationTest {
             assertEquals("off", conversations.first { it.id == "conv-1" }.reasoningEffort)
             assertEquals(null, conversations.first { it.id == "conv-1" }.modelId)
             assertEquals(false, conversations.first { it.id == "conv-1" }.isPinned)
+            assertEquals(null, conversations.first { it.id == "conv-1" }.projectId)
+
+            // 验证 v32 项目表与删除项目后仅解绑会话（保留历史对话）。
+            runBlocking(Dispatchers.IO) {
+                database.projectDao().upsert(
+                    ProjectEntity(
+                        id = "proj-1",
+                        name = "Eta 研发",
+                        instructions = "遵循仓库规范",
+                        workingDirKind = "workspace",
+                        workingDirPath = "eta",
+                        createdAt = 10L,
+                        updatedAt = 20L,
+                    ),
+                )
+                database.conversationDao().updateConversationProjects(listOf("conv-1"), "proj-1")
+                assertEquals("proj-1", database.conversationDao().conversationProjectId("conv-1"))
+                database.projectDao().deleteAndDetach("proj-1")
+                assertEquals(null, database.projectDao().projectById("proj-1"))
+                assertEquals(null, database.conversationDao().conversationProjectId("conv-1"))
+                assertEquals("conv-1", database.conversationDao().conversation("conv-1")?.id)
+            }
             assertEquals("default", conversations.first { it.id == "conv-enabled" }.reasoningEffort)
             assertEquals(null, runBlocking(Dispatchers.IO) { database.conversationDao().state() })
             assertEquals(listOf("built-in", "manual"), provider.models.map { it.modelId })
+            assertEquals(listOf<Int?>(null, null), provider.models.map { it.maxOutputTokens })
+            assertEquals(listOf<Int?>(null, null), provider.models.map { it.maxOutputTokensOverride })
+            assertEquals(listOf<String?>(null, null), provider.models.map { it.reasoningField })
             assertEquals(false, provider.hostedWebSearchEnabled)
             assertEquals(ProviderAuthModes.API_KEY, provider.authMode)
             assertEquals("fixture-existing-api-key", provider.apiKey)
@@ -138,10 +169,6 @@ class EtaDatabaseMigrationTest {
             assertEquals(listOf("mcp-1"), mcpServers.map { it.id })
             assertEquals(null, mcpServers.single().toolsExpireAt)
             assertEquals(null, mcpServers.single().toolsTruncationReason)
-            assertEquals("", mcpServers.single().presetId)
-            assertEquals("", mcpServers.single().authConfigJson)
-            assertEquals("", mcpServers.single().approvalOverridesJson)
-            assertEquals(emptyMap<String, Boolean>(), mcpServers.single().toDomain().approvalOverrides)
 
             // 验证超大 MCP 工具目录通过分块表存储与恢复，且删除服务器后触发器自动清理分块。
             val hugeToolsJson = "[\"${"x".repeat(40_000)}\"]"
@@ -162,6 +189,75 @@ class EtaDatabaseMigrationTest {
                     database.mcpServerDao().textChunks("mcp_servers", "mcp-oversized", "tools", 10, 0).size,
                 )
             }
+
+            // 验证 v36 subagent_sessions 超大文本分块持久化，以及会话删除时触发器联动清理会话与分块。
+            val hugeSubagentTranscript = "[{\"role\":\"user\",\"content\":\"${"t".repeat(36_000)}\"}]"
+            val hugeSubagentSteps = "[{\"id\":\"s1\",\"kind\":\"tool\",\"detail\":\"${"s".repeat(28_000)}\"}]"
+            runBlocking(Dispatchers.IO) {
+                database.conversationDao().insertConversationRow(
+                    ConversationEntity(
+                        id = "conv-subagent-test",
+                        title = "子智能体测试",
+                        thinkingEnabled = false,
+                        createdAt = 100L,
+                        updatedAt = 100L,
+                    ),
+                )
+                val subagentRowId = "conv:conv-subagent-test::sub_1"
+                database.subagentSessionDao().upsert(
+                    SubagentSessionEntity(
+                        id = subagentRowId,
+                        sessionScopeKey = "conv:conv-subagent-test",
+                        conversationId = "conv-subagent-test",
+                        subagentId = "sub_1",
+                        parentToolCallId = "call_sub_1",
+                        description = "扫描日志",
+                        prompt = "检查最近崩溃栈",
+                        readonlyMode = true,
+                        forkedContext = false,
+                        modelId = "model-fast",
+                        modelDisplayName = "Fast Model",
+                        status = "completed",
+                        stopReason = "completed",
+                        transcriptJson = hugeSubagentTranscript,
+                        stepsJson = hugeSubagentSteps,
+                        outputText = "完整汇报正文".repeat(3_500),
+                        errorText = null,
+                        usageJson = "{\"inputTokens\":1200}",
+                        totalToolSteps = 5,
+                        hasSensitiveReads = false,
+                        createdAt = 101L,
+                        updatedAt = 102L,
+                    ),
+                )
+                val restoredSession = database.subagentSessionDao()
+                    .findSession("conv:conv-subagent-test", "sub_1")!!
+                assertEquals(hugeSubagentTranscript, restoredSession.transcriptJson)
+                assertEquals(hugeSubagentSteps, restoredSession.stepsJson)
+                assertEquals(5, restoredSession.totalToolSteps)
+                val digests = database.subagentSessionDao().listDigests("conv:conv-subagent-test", 10)
+                assertEquals(listOf("sub_1"), digests.map { it.subagentId })
+
+                database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM conversations WHERE id = 'conv-subagent-test'",
+                )
+                assertEquals(
+                    null,
+                    database.subagentSessionDao().findSession("conv:conv-subagent-test", "sub_1"),
+                )
+                assertEquals(
+                    0,
+                    database.subagentSessionDao()
+                        .textChunks("subagent_sessions", subagentRowId, "transcript_json", 10, 0)
+                        .size,
+                )
+                assertEquals(
+                    0,
+                    database.subagentSessionDao()
+                        .textChunks("subagent_sessions", subagentRowId, "steps_json", 10, 0)
+                        .size,
+                )
+            }
             assertEquals(null, provider.models.first().contextWindowOverride)
             assertEquals(null, provider.models.first().reasoningOverride)
             assertEquals(null, provider.models.first().reasoningCapabilitiesOverride)
@@ -171,6 +267,98 @@ class EtaDatabaseMigrationTest {
             )
         } finally {
             database.close()
+            context.deleteDatabase(databaseName)
+        }
+    }
+
+    @Test
+    fun migrationLegacyEtax31To37PreservesMcpServersAndAddsSourcesColumn() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val databaseName = "migration-etax-31-${UUID.randomUUID()}.db"
+        createVersion6Database(context, databaseName)
+
+        // 先使用上游迁移链升级到 v30，再按 EtaX v2.0.9 (DB v31) 的方式添加扩展 MCP 列，
+        // 不包含 upstream v31 的 conversation_messages.sources_json，并把 user_version 定格在 31。
+        val legacyEtax30To31 = Migration(30, 31) { database ->
+            database.execSQL("ALTER TABLE mcp_servers ADD COLUMN preset_id TEXT NOT NULL DEFAULT ''")
+            database.execSQL("ALTER TABLE mcp_servers ADD COLUMN auth_config_json TEXT NOT NULL DEFAULT ''")
+            database.execSQL("ALTER TABLE mcp_servers ADD COLUMN approval_overrides_json TEXT NOT NULL DEFAULT ''")
+            database.execSQL(
+                "INSERT INTO mcp_servers (id, name, url, enabled, protocol_mode, authorization_type, " +
+                    "tools_json, enabled_tool_names_json, created_at, sort_order, last_refreshed_at, " +
+                    "last_protocol_version, tools_expire_at, tools_truncation_reason, " +
+                    "preset_id, auth_config_json, approval_overrides_json) VALUES " +
+                    "('mcp-legacy', 'Legacy MCP', 'https://example.com/mcp', 1, 'auto', 'none', " +
+                    "'[]', '[]', 10, 0, NULL, NULL, NULL, NULL, 'preset-x', '{}', '{}')"
+            )
+        }
+
+        // 先跑完到 v31 并关闭连接，再以 v37 的 MIGRATION_31_32..36_37 打开验证兼容性。
+        val seedDb = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(databaseName)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(31) {
+                        override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                            listOf(
+                                EtaDatabase.MIGRATION_6_7,
+                                EtaDatabase.MIGRATION_7_8,
+                                EtaDatabase.MIGRATION_8_9,
+                                EtaDatabase.MIGRATION_9_10,
+                                EtaDatabase.MIGRATION_10_11,
+                                EtaDatabase.MIGRATION_11_12,
+                                EtaDatabase.MIGRATION_12_13,
+                                EtaDatabase.MIGRATION_13_14,
+                                EtaDatabase.MIGRATION_14_15,
+                                EtaDatabase.MIGRATION_15_16,
+                                EtaDatabase.MIGRATION_16_17,
+                                EtaDatabase.MIGRATION_17_18,
+                                EtaDatabase.MIGRATION_18_19,
+                                EtaDatabase.MIGRATION_19_20,
+                                EtaDatabase.MIGRATION_20_21,
+                                EtaDatabase.MIGRATION_21_22,
+                                EtaDatabase.MIGRATION_22_23,
+                                EtaDatabase.MIGRATION_23_24,
+                                EtaDatabase.MIGRATION_24_25,
+                                EtaDatabase.MIGRATION_25_26,
+                                EtaDatabase.MIGRATION_26_27,
+                                EtaDatabase.MIGRATION_27_28,
+                                EtaDatabase.MIGRATION_28_29,
+                                EtaDatabase.MIGRATION_29_30,
+                                legacyEtax30To31,
+                            ).forEach { migration ->
+                                if (oldVersion <= migration.startVersion && newVersion >= migration.endVersion) {
+                                    migration.migrate(db)
+                                }
+                            }
+                        }
+                    },
+                )
+                .build(),
+        )
+        seedDb.writableDatabase.close()
+        seedDb.close()
+
+        val upgraded = Room.databaseBuilder(context, EtaDatabase::class.java, databaseName)
+            .addMigrations(
+                EtaDatabase.MIGRATION_31_32,
+                EtaDatabase.MIGRATION_32_33,
+                EtaDatabase.MIGRATION_33_34,
+                EtaDatabase.MIGRATION_34_35,
+                EtaDatabase.MIGRATION_35_36,
+                EtaDatabase.MIGRATION_36_37,
+            )
+            .build()
+        try {
+            val servers = runBlocking(Dispatchers.IO) { upgraded.mcpServerDao().servers() }
+            assertEquals(listOf("mcp-legacy"), servers.map { it.id })
+            assertEquals("Legacy MCP", servers.single().name)
+            val messages = runBlocking(Dispatchers.IO) { upgraded.conversationDao().messages() }
+            assertEquals(1, messages.size)
+            assertEquals("[]", messages.single().sourcesJson)
+        } finally {
+            upgraded.close()
             context.deleteDatabase(databaseName)
         }
     }

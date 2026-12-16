@@ -59,18 +59,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Stop
+import io.github.mangi.eta.ui.components.rememberSymbolVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -172,9 +161,19 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.File
-import top.yukonga.miuix.kmp.icon.glass.ImageOutline
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.ArrowDown
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.CollapseList
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
+import top.yukonga.miuix.kmp.icon.symbol.File
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Send
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.TakePhoto
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -826,7 +825,7 @@ internal fun OpenClawChatScreen(
                 size = 40.dp,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ArrowDown),
                     contentDescription = stringResource(R.string.ui_back_to_bottom_32282e),
                     modifier = Modifier.size(18.dp),
                     tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.85f),
@@ -1004,7 +1003,7 @@ internal fun OpenClawChatScreen(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Close,
+                                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                                                 contentDescription = "移除附件",
                                                 modifier = Modifier.size(12.dp),
                                                 tint = Color.White,
@@ -1020,7 +1019,7 @@ internal fun OpenClawChatScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.File),
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                             tint = MiuixTheme.colorScheme.primary,
@@ -1043,7 +1042,7 @@ internal fun OpenClawChatScreen(
                                             minHeight = 26.dp,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Close,
+                                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                                                 contentDescription = "移除附件",
                                                 modifier = Modifier.size(14.dp),
                                                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
@@ -1128,7 +1127,7 @@ internal fun OpenClawChatScreen(
                                     },
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Glass.Add,
+                                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
                                     contentDescription = "添加附件",
                                     modifier = Modifier
                                         .size(23.dp)
@@ -1151,7 +1150,7 @@ internal fun OpenClawChatScreen(
                                     onMeasured = { measuredAttachPopupHeightPx = it.height },
                                     anchorContent = {
                                         Icon(
-                                            imageVector = MiuixIcons.Glass.Add,
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Add),
                                             contentDescription = null,
                                             modifier = Modifier.size(23.dp),
                                             tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
@@ -1160,7 +1159,7 @@ internal fun OpenClawChatScreen(
                                 ) {
                                     GlassPopupItem(
                                         text = "相册选图",
-                                        icon = MiuixIcons.Glass.ImageOutline,
+                                        icon = rememberSymbolVector(MiuixIcons.Symbol.Image),
                                         onClick = {
                                             showAttachPopup = false
                                             pickerSession = state.currentSessionKey
@@ -1171,7 +1170,7 @@ internal fun OpenClawChatScreen(
                                     )
                                     GlassPopupItem(
                                         text = "拍照",
-                                        icon = Icons.Rounded.PhotoCamera,
+                                        icon = rememberSymbolVector(MiuixIcons.Symbol.TakePhoto),
                                         onClick = {
                                             showAttachPopup = false
                                             val sessionKey = state.currentSessionKey ?: return@GlassPopupItem
@@ -1193,7 +1192,7 @@ internal fun OpenClawChatScreen(
                                     )
                                     GlassPopupItem(
                                         text = "选择文件",
-                                        icon = MiuixIcons.Glass.File,
+                                        icon = rememberSymbolVector(MiuixIcons.Symbol.File),
                                         onClick = {
                                             showAttachPopup = false
                                             pickerSession = state.currentSessionKey
@@ -1269,7 +1268,7 @@ internal fun OpenClawChatScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = if (showStopButton) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                                    painter = rememberSymbolPainter(if (showStopButton) MiuixIcons.Symbol.Close1 else MiuixIcons.Symbol.Send),
                                     contentDescription = if (showStopButton) "停止生成" else "发送",
                                     modifier = Modifier.size(16.dp),
                                     tint = when {
@@ -1519,7 +1518,7 @@ private fun OpenClawUserImageCard(
             )
         } else {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.File),
                 contentDescription = contentDescription,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.size(22.dp),
@@ -1606,7 +1605,7 @@ private fun OpenClawUserFileCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.File),
             contentDescription = null,
             tint = MiuixTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp),
@@ -1770,13 +1769,13 @@ private fun MediaAttachment(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnswerActionButton(
-                    icon = Icons.Rounded.Download,
+                    icon = MiuixIcons.Symbol.Download,
                     contentDescription = "保存到相册",
                     enabled = !transferring,
                     onClick = { saveToDevice() },
                 )
                 AnswerActionButton(
-                    icon = Icons.Rounded.Share,
+                    icon = MiuixIcons.Symbol.Share,
                     contentDescription = "分享图片",
                     enabled = !transferring,
                     onClick = { shareFile() },
@@ -1797,7 +1796,7 @@ private fun MediaAttachment(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.InsertDriveFile,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.File),
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
@@ -1823,13 +1822,13 @@ private fun MediaAttachment(
             }
             Spacer(Modifier.width(6.dp))
             AnswerActionButton(
-                icon = Icons.Rounded.Download,
+                icon = MiuixIcons.Symbol.Download,
                 contentDescription = "保存到下载目录",
                 enabled = !transferring,
                 onClick = { saveToDevice() },
             )
             AnswerActionButton(
-                icon = Icons.Rounded.Share,
+                icon = MiuixIcons.Symbol.Share,
                 contentDescription = "分享文件",
                 enabled = !transferring,
                 onClick = { shareFile() },
@@ -2124,7 +2123,7 @@ private fun OpenClawSearchBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Search,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -2164,7 +2163,7 @@ private fun OpenClawSearchBar(
             minHeight = 30.dp,
         ) {
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowUp,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.CollapseList),
                 contentDescription = "上一条匹配",
                 modifier = Modifier.size(18.dp),
                 tint = if (matchCount > 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface,
@@ -2177,7 +2176,7 @@ private fun OpenClawSearchBar(
             minHeight = 30.dp,
         ) {
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandList),
                 contentDescription = "下一条匹配",
                 modifier = Modifier.size(18.dp),
                 tint = if (matchCount > 0) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface,
@@ -2189,7 +2188,7 @@ private fun OpenClawSearchBar(
             minHeight = 30.dp,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                 contentDescription = "关闭搜索",
                 modifier = Modifier.size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,

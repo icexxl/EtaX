@@ -21,16 +21,14 @@ class PrefsDefaultsTest {
                 Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS to true,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS to true,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS to true,
-                Prefs.Keys.AGENT_THINKING_ENABLED to true,
                 Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED to true,
                 Prefs.Keys.AGENT_SUBAGENT_ENABLED to true,
                 Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED to true,
                 Prefs.Keys.AGENT_VSCREEN_KEEP_APPS_AFTER_TASK to true,
-                Prefs.Keys.AGENT_SPLASH_SKIP_ENABLED to false,
-            Prefs.Keys.AGENT_PAYMENT_CONFIRM_ENABLED to true,
-            Prefs.Keys.AGENT_MCP_APPROVAL_ENABLED to true,
-            Prefs.Keys.AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED to true,
                 Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED to true,
+                Prefs.Keys.AGENT_SPLASH_SKIP_ENABLED to false,
+                Prefs.Keys.AGENT_PAYMENT_CONFIRM_ENABLED to true,
+                Prefs.Keys.AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED to true,
             ),
             Prefs.Keys.BOOLEAN_DEFAULTS,
         )
@@ -48,27 +46,25 @@ class PrefsDefaultsTest {
                 Prefs.Keys.AGENT_DEVICE_DIRECT_TOOLS,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_READ_TOOLS,
                 Prefs.Keys.AGENT_DEVICE_SENSITIVE_ACTION_TOOLS,
-                Prefs.Keys.AGENT_THINKING_ENABLED,
                 Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED,
                 Prefs.Keys.AGENT_SUBAGENT_ENABLED,
                 Prefs.Keys.AGENT_VIRTUAL_DISPLAY_ENABLED,
                 Prefs.Keys.AGENT_VSCREEN_KEEP_APPS_AFTER_TASK,
-                Prefs.Keys.AGENT_SPLASH_SKIP_ENABLED,
-            Prefs.Keys.AGENT_PAYMENT_CONFIRM_ENABLED,
-            Prefs.Keys.AGENT_MCP_APPROVAL_ENABLED,
-            Prefs.Keys.AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED,
                 Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED,
+                Prefs.Keys.AGENT_SPLASH_SKIP_ENABLED,
+                Prefs.Keys.AGENT_PAYMENT_CONFIRM_ENABLED,
+                Prefs.Keys.AGENT_TOOL_GROUPS_PROGRESSIVE_ENABLED,
             ),
             Prefs.Keys.LOCAL_AGENT_KEYS,
         )
     }
 
     @Test
-    fun defaultReasoningEffortFallsBackFromMissingOffOrUnknownValues() {
+    fun defaultReasoningEffortParsesOffAndFallsBackFromMissingOrUnknownValues() {
         assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(null))
         assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences(null)))
-        assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences("off")))
-        assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences("none")))
+        assertEquals(ReasoningEffort.OFF, Prefs.defaultReasoningEffort(stringPreferences("off")))
+        assertEquals(ReasoningEffort.OFF, Prefs.defaultReasoningEffort(stringPreferences("none")))
         assertEquals(ReasoningEffort.DEFAULT, Prefs.defaultReasoningEffort(stringPreferences("unknown")))
         assertEquals(ReasoningEffort.LOW, Prefs.defaultReasoningEffort(stringPreferences("low")))
         assertEquals(ReasoningEffort.HIGH, Prefs.defaultReasoningEffort(stringPreferences("HIGH")))

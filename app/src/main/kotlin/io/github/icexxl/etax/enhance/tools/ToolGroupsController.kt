@@ -146,13 +146,14 @@ internal class ToolGroupsController(
         val OPTIONAL_GROUPS = setOf(GROUP_GUI, GROUP_BROWSER, GROUP_TERMINAL)
 
         private val GUI_TOOLS = listOf(
-            "observe_screen", "release_gui",
+            "observe_screen", "present_to_user", "release_gui",
             "tap", "tap_area", "tap_element",
             "long_press", "long_press_element",
             "swipe", "scroll", "scroll_element", "set_wheel", "do_steps",
             "type_text", "input_text", "replace_text", "clear_text",
             "set_clipboard", "get_clipboard", "paste_text", "press_key",
-            "wait_for_text", "wait_for_package", "search_apps", "launch_app", "open_uri", "inspect_app",
+            "wait_for_text", "wait_for_package", "open_system_panel",
+            "search_apps", "launch_app", "open_uri",
         )
 
         private val BROWSER_TOOLS = listOf(

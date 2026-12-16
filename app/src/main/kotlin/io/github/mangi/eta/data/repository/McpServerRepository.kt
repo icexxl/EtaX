@@ -2,16 +2,13 @@ package io.github.mangi.eta.data.repository
 
 import android.content.Context
 import androidx.room.withTransaction
-import io.github.icexxl.etax.enhance.mcp.McpAuthLifecycle
-import io.github.icexxl.etax.enhance.mcp.McpAuthMaterial
-import io.github.icexxl.etax.enhance.mcp.McpAuthResolver
-import io.github.icexxl.etax.enhance.mcp.StaticMcpAuthResolver
 import io.github.mangi.eta.R
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.toDomain
 import io.github.mangi.eta.data.db.toEntity
 import io.github.mangi.eta.data.model.McpAuthorizationType
+import io.github.mangi.eta.data.model.McpOAuthCredential
 import io.github.mangi.eta.data.model.McpServerSetting
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -41,45 +38,46 @@ internal object McpServerRepository {
 
     suspend fun serverById(id: String): McpServerSetting? = dao().serverById(id)?.toDomain()
 
-    suspend fun add(server: McpServerSetting, bearerToken: String): McpServerSetting {
+    suspend fun add(
+        server: McpServerSetting,
+        bearerToken: String = "",
+        oauthCredential: McpOAuthCredential? = null,
+    ): McpServerSetting {
         val added = server.copy(
             id = server.id.ifBlank { UUID.randomUUID().toString() },
             sortOrder = (servers().maxOfOrNull { it.sortOrder } ?: -1) + 1,
         )
         val secretStore = secrets()
-        if (added.authorizationType != McpAuthorizationType.OAUTH2) {
-            updateSecret(secretStore, added, bearerToken)
-        }
+        updateSecret(secretStore, added, bearerToken, oauthCredential)
         try {
             dao().insert(added.toEntity())
         } catch (failure: Throwable) {
-            runCatching {
-                McpAuthLifecycle.onServerAuthReset(added.id)
-                secretStore.clear(added.id)
-            }
+            runCatching { secretStore.clear(added.id) }
             throw failure
         }
         return added
     }
 
-    suspend fun update(server: McpServerSetting, bearerToken: String? = null) {
+    suspend fun update(
+        server: McpServerSetting,
+        bearerToken: String? = null,
+        oauthCredential: McpOAuthCredential? = null,
+    ) {
         val previous = requireNotNull(serverById(server.id)) {
             AppStrings.get(R.string.repo_err_mcp_server_not_found, "MCP 服务器不存在")
         }
         val authModeChanged = previous.authorizationType != server.authorizationType
-        val changesSecret = bearerToken != null || authModeChanged ||
-            (previous.authorizationType != McpAuthorizationType.NONE &&
-                server.authorizationType == McpAuthorizationType.NONE)
+        val changesSecret = bearerToken != null || oauthCredential != null || authModeChanged
         val secretStore = if (changesSecret) secrets() else null
-        val previousSecret = secretStore?.secret(server.id)
-        val previousOAuthJson = secretStore?.oauthStateJson(server.id)
-        val updated = if (bearerToken != null || authModeChanged) {
+        val previousToken = secretStore?.bearerToken(server.id)
+        val previousOAuth = secretStore?.oauthCredential(server.id)
+        val updated = if (changesSecret) {
             server.copy(lastProtocolVersion = null, toolsExpireAt = null)
         } else {
             server
         }
         if (changesSecret && secretStore != null) {
-            updateSecret(secretStore, updated, bearerToken)
+            updateSecret(secretStore, updated, bearerToken.orEmpty(), oauthCredential)
         }
         try {
             require(dao().update(updated.toEntity()) == 1) {
@@ -87,27 +85,10 @@ internal object McpServerRepository {
             }
         } catch (failure: Throwable) {
             if (changesSecret && secretStore != null) runCatching {
-                restoreSecret(secretStore, previous, previousSecret, previousOAuthJson)
+                restoreSecrets(secretStore, previous.id, previousToken, previousOAuth)
             }
             throw failure
         }
-    }
-
-    suspend fun setToolApprovalOverride(
-        serverId: String,
-        toolName: String,
-        override: Boolean?,
-    ) {
-        val server = requireNotNull(serverById(serverId)) {
-            AppStrings.get(R.string.repo_err_mcp_server_not_found, "MCP 服务器不存在")
-        }
-        val nextOverrides = server.approvalOverrides.toMutableMap()
-        if (override == null) {
-            nextOverrides.remove(toolName)
-        } else {
-            nextOverrides[toolName] = override
-        }
-        update(server.copy(approvalOverrides = nextOverrides))
     }
 
     suspend fun setToolEnabled(serverId: String, toolName: String, enabled: Boolean) {
@@ -140,85 +121,62 @@ internal object McpServerRepository {
         val previous = requireNotNull(serverById(serverId)) {
             AppStrings.get(R.string.repo_err_mcp_server_not_found, "MCP 服务器不存在")
         }
-        McpAuthLifecycle.onServerAuthReset(serverId)
         val secretStore = secrets()
-        val previousSecret = secretStore.secret(serverId)
-        val previousOAuthJson = secretStore.oauthStateJson(serverId)
+        val previousToken = secretStore.bearerToken(serverId)
+        val previousOAuth = secretStore.oauthCredential(serverId)
         secretStore.clear(serverId)
         try {
             require(dao().delete(serverId) == 1) {
                 AppStrings.get(R.string.repo_err_mcp_server_not_found, "MCP 服务器不存在")
             }
         } catch (failure: Throwable) {
-            runCatching { restoreSecret(secretStore, previous, previousSecret, previousOAuthJson) }
+            runCatching { restoreSecrets(secretStore, previous.id, previousToken, previousOAuth) }
             throw failure
         }
     }
 
     fun bearerToken(serverId: String): String? = secrets().bearerToken(serverId)
 
-    fun secret(serverId: String): String? = secrets().secret(serverId)
+    fun oauthCredential(serverId: String): McpOAuthCredential? = secrets().oauthCredential(serverId)
 
-    fun oauthStateJson(serverId: String): String? = secrets().oauthStateJson(serverId)
-
-    fun setOAuthStateJson(serverId: String, json: String) {
-        secrets().setOAuthStateJson(serverId, json)
+    fun saveOAuthCredential(serverId: String, credential: McpOAuthCredential) {
+        secrets().setOAuthCredential(serverId, credential)
     }
 
-    fun clearOAuthState(serverId: String) {
-        secrets().clearOAuthState(serverId)
-    }
-
-    fun resolveAuthResolver(server: McpServerSetting): McpAuthResolver = when (server.authorizationType) {
-        McpAuthorizationType.OAUTH2 ->
-            McpAuthLifecycle.oauthResolverFactory?.invoke(server)
-                ?: StaticMcpAuthResolver(McpAuthMaterial.None)
-        McpAuthorizationType.API_KEY ->
-            StaticMcpAuthResolver.from(server, secret(server.id))
-        McpAuthorizationType.BEARER ->
-            StaticMcpAuthResolver.from(server, secret(server.id))
-        else -> StaticMcpAuthResolver(McpAuthMaterial.None)
+    fun clearOAuthCredential(serverId: String) {
+        secrets().clearOAuthCredential(serverId)
     }
 
     private fun updateSecret(
         secretStore: McpSecretStore,
         server: McpServerSetting,
-        secret: String?,
+        bearerToken: String,
+        oauthCredential: McpOAuthCredential?,
     ) {
         when (server.authorizationType) {
             McpAuthorizationType.BEARER -> {
-                McpAuthLifecycle.onServerAuthReset(server.id)
-                secretStore.setBearerToken(server.id, secret.orEmpty())
+                secretStore.clearOAuthCredential(server.id)
+                secretStore.setBearerToken(server.id, bearerToken)
             }
-            McpAuthorizationType.API_KEY -> {
-                McpAuthLifecycle.onServerAuthReset(server.id)
-                secretStore.setSecret(server.id, secret.orEmpty())
+            McpAuthorizationType.OAUTH -> {
+                secretStore.clearBearerToken(server.id)
+                if (oauthCredential != null) {
+                    secretStore.setOAuthCredential(server.id, oauthCredential)
+                }
             }
-            McpAuthorizationType.OAUTH2 -> {
-                secretStore.clearStaticCredentials(server.id)
-            }
-            else -> {
-                McpAuthLifecycle.onServerAuthReset(server.id)
-                secretStore.clear(server.id)
-            }
+            else -> secretStore.clear(server.id)
         }
     }
 
-    private fun restoreSecret(
+    private fun restoreSecrets(
         secretStore: McpSecretStore,
-        server: McpServerSetting,
-        secret: String?,
-        oauthJson: String?,
+        serverId: String,
+        previousToken: String?,
+        previousOAuth: McpOAuthCredential?,
     ) {
-        when (server.authorizationType) {
-            McpAuthorizationType.OAUTH2 -> {
-                if (!oauthJson.isNullOrBlank()) secretStore.setOAuthStateJson(server.id, oauthJson)
-                else secretStore.clear(server.id)
-            }
-            McpAuthorizationType.BEARER -> secretStore.setBearerToken(server.id, secret.orEmpty())
-            McpAuthorizationType.API_KEY -> secretStore.setSecret(server.id, secret.orEmpty())
-            else -> secretStore.clear(server.id)
-        }
+        secretStore.clear(serverId)
+        if (!previousToken.isNullOrBlank()) secretStore.setBearerToken(serverId, previousToken)
+        if (previousOAuth != null) secretStore.setOAuthCredential(serverId, previousOAuth)
     }
 
     private fun dao() = EtaDatabase.get(context()).mcpServerDao()

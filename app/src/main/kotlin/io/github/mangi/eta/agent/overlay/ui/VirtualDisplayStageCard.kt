@@ -170,92 +170,92 @@ internal fun VirtualDisplayStageSection(
                 .height(StageCanvasHeight),
             contentAlignment = Alignment.Center,
         ) {
-        val ratio = snapshot.aspectRatio
-        Box(
-            modifier = Modifier
-                .then(
-                    if (ratio > 0.82f) {
-                        Modifier.fillMaxWidth().aspectRatio(ratio)
-                    } else {
-                        Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                    },
-                )
-                .clip(frameShape)
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                .border(width = 0.75.dp, color = borderColor, shape = frameShape)
-                .pointerInput(snapshot.displayId, snapshot.userControlling, isPaused) {
-                    val touchSlopPx = viewConfiguration.touchSlop
-                    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        down.consume()
-                        val startPos = down.position
-                        val downAt = SystemClock.uptimeMillis()
-                        var lastPos = startPos
-                        var dragged = false
-
-                        do {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
-                            if (change != null) {
-                                lastPos = change.position
-                                if (hypot(lastPos.x - startPos.x, lastPos.y - startPos.y) > touchSlopPx) {
-                                    dragged = true
-                                }
-                                change.consume()
-                            }
-                        } while (event.changes.any { it.pressed })
-
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val h = size.height.toFloat().coerceAtLeast(1f)
-                        if (!snapshot.userControlling && !isPaused) {
-                            onTakeOver()
-                        }
-                        val elapsed = (SystemClock.uptimeMillis() - downAt).toInt()
-                        if (dragged) {
-                            onSwipeCanvas(
-                                (startPos.x / w).coerceIn(0f, 1f),
-                                (startPos.y / h).coerceIn(0f, 1f),
-                                (lastPos.x / w).coerceIn(0f, 1f),
-                                (lastPos.y / h).coerceIn(0f, 1f),
-                                elapsed.coerceIn(180, 900),
-                            )
+            val ratio = snapshot.aspectRatio
+            Box(
+                modifier = Modifier
+                    .then(
+                        if (ratio > 0.82f) {
+                            Modifier.fillMaxWidth().aspectRatio(ratio)
                         } else {
-                            onTapCanvas(
-                                (lastPos.x / w).coerceIn(0f, 1f),
-                                (lastPos.y / h).coerceIn(0f, 1f),
-                                elapsed >= longPressTimeoutMs,
-                            )
+                            Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)
+                        },
+                    )
+                    .clip(frameShape)
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                    .border(width = 0.75.dp, color = borderColor, shape = frameShape)
+                    .pointerInput(snapshot.displayId, snapshot.userControlling, isPaused) {
+                        val touchSlopPx = viewConfiguration.touchSlop
+                        val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val startPos = down.position
+                            val downAt = SystemClock.uptimeMillis()
+                            var lastPos = startPos
+                            var dragged = false
+
+                            do {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
+                                if (change != null) {
+                                    lastPos = change.position
+                                    if (hypot(lastPos.x - startPos.x, lastPos.y - startPos.y) > touchSlopPx) {
+                                        dragged = true
+                                    }
+                                    change.consume()
+                                }
+                            } while (event.changes.any { it.pressed })
+
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            if (!snapshot.userControlling && !isPaused) {
+                                onTakeOver()
+                            }
+                            val elapsed = (SystemClock.uptimeMillis() - downAt).toInt()
+                            if (dragged) {
+                                onSwipeCanvas(
+                                    (startPos.x / w).coerceIn(0f, 1f),
+                                    (startPos.y / h).coerceIn(0f, 1f),
+                                    (lastPos.x / w).coerceIn(0f, 1f),
+                                    (lastPos.y / h).coerceIn(0f, 1f),
+                                    elapsed.coerceIn(180, 900),
+                                )
+                            } else {
+                                onTapCanvas(
+                                    (lastPos.x / w).coerceIn(0f, 1f),
+                                    (lastPos.y / h).coerceIn(0f, 1f),
+                                    elapsed >= longPressTimeoutMs,
+                                )
+                            }
                         }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            val frame = snapshot.frame
-            if (frame != null) {
-                Image(
-                    bitmap = frame,
-                    contentDescription = snapshot.appName.ifBlank {
-                        stringResource(R.string.overlay_virtual_canvas_auto)
                     },
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Text(
-                    text = snapshot.appName.ifBlank {
-                        stringResource(R.string.overlay_virtual_canvas_auto)
-                    },
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
+                contentAlignment = Alignment.Center,
+            ) {
+                val frame = snapshot.frame
+                if (frame != null) {
+                    Image(
+                        bitmap = frame,
+                        contentDescription = snapshot.appName.ifBlank {
+                            stringResource(R.string.overlay_virtual_canvas_auto)
+                        },
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = snapshot.appName.ifBlank {
+                            stringResource(R.string.overlay_virtual_canvas_auto)
+                        },
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.6f),
+                        fontSize = 12.sp,
+                    )
+                }
+
+                VirtualTouchEffectOverlay(
+                    effect = snapshot.touchEffect,
+                    accent = accent,
                 )
             }
-
-            VirtualTouchEffectOverlay(
-                effect = snapshot.touchEffect,
-                accent = accent,
-            )
-        }
         }
 
         Spacer(Modifier.height(10.dp))

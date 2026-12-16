@@ -75,7 +75,7 @@ internal class SpeechOssUpload(
             }
         } catch (error: Exception) {
             if (error is CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
-            AndroidAgentLogger.warn("Eta speech OSS cleanup pending: type=${error.javaClass.simpleName}")
+            AndroidAgentLogger.warn("EtaX speech OSS cleanup pending: type=${error.javaClass.simpleName}")
         }
     }
 

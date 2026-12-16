@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.runtime.ipc
 
 import io.github.mangi.eta.core.toSafeLogToken
+import io.github.mangi.eta.agent.model.format.CitationSource
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.GuiControlStatus
 
@@ -25,6 +26,8 @@ internal sealed interface AgentEvent {
         val reasonCode: String = "",
         val usage: AgentTokenUsage? = null,
         val archiveId: String = "",
+        val summaryText: String = "",
+        val coveredUserTurns: Int = 0,
     ) : AgentEvent {
         val displayMessage: String get() = when (phase) {
             PHASE_STARTED -> RUNNING_DETAIL
@@ -40,6 +43,7 @@ internal sealed interface AgentEvent {
             append(", after=").append(tokensAfter)
             append(", code=").append(reasonCode.toSafeLogToken())
             if (archiveId.isNotBlank()) append(", archive_id=").append(archiveId.toSafeLogToken())
+            if (coveredUserTurns > 0) append(", covered=").append(coveredUserTurns)
             usage?.let { u ->
                 append(", in=").append(u.inputTokens)
                 append(", cache=").append(u.cachedTokens)
@@ -136,19 +140,12 @@ internal sealed interface AgentEvent {
         val contentChars: Int,
         val replacementContent: String? = null,
         val elapsedMs: Long? = null,
+        val sources: List<CitationSource> = emptyList(),
     ) : AgentEvent {
         override fun toLogLine(): String =
             "assistant_block_end round=$round, kind=$kind, index=$index, " +
-                "name=${name.toSafeLogToken()}, chars=$contentChars"
-    }
-
-    data class SearchSuggestions(
-        val round: Int,
-        val index: Int,
-        val html: String,
-    ) : AgentEvent {
-        override fun toLogLine(): String =
-            "search_suggestions round=$round, index=$index, chars=${html.length}"
+                "name=${name.toSafeLogToken()}, chars=$contentChars" +
+                if (sources.isNotEmpty()) ", sources=${sources.size}" else ""
     }
 
     data class AssistantReceived(
@@ -179,30 +176,6 @@ internal sealed interface AgentEvent {
     ) : AgentEvent {
         override fun toLogLine(): String =
             "user_supplement_received index=$index, chars=${text.length}"
-    }
-
-    data class ConfirmationRequested(
-        val requestId: String,
-        val actionSummary: String,
-        val reason: String,
-        val packageName: String = "",
-        val nodeText: String = "",
-        val category: String = "gui",
-        val riskLevel: String = "",
-        val detailsJson: String = "",
-    ) : AgentEvent {
-        override fun toLogLine(): String =
-            "confirmation_requested request_id=${requestId.toSafeLogToken()}, " +
-                "category=${category.toSafeLogToken()}, risk_level=${riskLevel.toSafeLogToken()}, " +
-                "pkg=${packageName.toSafeLogToken()}"
-    }
-
-    data class ConfirmationResolved(
-        val requestId: String,
-        val approved: Boolean,
-    ) : AgentEvent {
-        override fun toLogLine(): String =
-            "confirmation_resolved request_id=${requestId.toSafeLogToken()}, approved=$approved"
     }
 
     data class ToolStarted(
@@ -288,6 +261,25 @@ internal sealed interface AgentEvent {
     ) : AgentEvent {
         override fun toLogLine(): String =
             "run_failed reason_chars=${reason.length}"
+    }
+
+    data class ConfirmationRequested(
+        val requestId: String,
+        val actionSummary: String,
+        val reason: String,
+        val packageName: String = "",
+        val nodeText: String = "",
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "confirmation_requested id=${requestId.toSafeLogToken()}, pkg=${packageName.toSafeLogToken()}"
+    }
+
+    data class ConfirmationResolved(
+        val requestId: String,
+        val approved: Boolean,
+    ) : AgentEvent {
+        override fun toLogLine(): String =
+            "confirmation_resolved id=${requestId.toSafeLogToken()}, approved=$approved"
     }
 }
 

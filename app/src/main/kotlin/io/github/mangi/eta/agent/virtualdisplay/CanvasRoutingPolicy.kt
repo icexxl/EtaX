@@ -44,12 +44,15 @@ internal object CanvasRoutingPolicy {
      * 受信任后台交互画布所需的完整标志组合：
      * - OWN_FOCUS 是 STEAL_TOP_FOCUS_DISABLED 的前置条件；IME 另由 DISPLAY_IME_POLICY_HIDE 隔离；
      * - 不启用 FLAG_ROTATES_WITH_CONTENT，锁定与物理主屏一致的固定画幅，避免跨应用跳转旋转时重建 Surface；
-     * - 不启用 FLAG_DESTROY_CONTENT_ON_REMOVAL，避免跨应用栈迁移或释放时误杀应用进程。
+     * - 启用 FLAG_DESTROY_CONTENT_ON_REMOVAL，避免未显式移交主屏的任务在虚拟屏释放时被系统
+     *   自动 reparent 到物理主屏最顶层打断当前前台；显式移交（present_to_user / 全屏）会先迁走目标
+     *   RootTask 再释放虚拟屏，不受影响。
      */
     const val TRUSTED_INTERACTIVE_FLAGS: Int =
         FLAG_PUBLIC or
             FLAG_OWN_CONTENT_ONLY or
             FLAG_SUPPORTS_TOUCH or
+            FLAG_DESTROY_CONTENT_ON_REMOVAL or
             FLAG_TRUSTED or
             FLAG_OWN_DISPLAY_GROUP or
             FLAG_ALWAYS_UNLOCKED or
@@ -183,7 +186,7 @@ internal object CanvasRoutingPolicy {
         requested: RequestedDisplay = RequestedDisplay.AUTO,
         targetPackage: String? = null,
         foregroundPackageOnMainDisplay: String? = null,
-        ownPackage: String = "io.github.mangi.eta",
+        ownPackage: String = "io.github.icexxl.etax",
     ): CanvasTarget = decideLaunchPlan(
         virtualDisplayEnabled = virtualDisplayEnabled,
         backendAvailable = backendAvailable,
@@ -199,7 +202,7 @@ internal object CanvasRoutingPolicy {
         requested: RequestedDisplay = RequestedDisplay.AUTO,
         targetPackage: String? = null,
         foregroundPackageOnMainDisplay: String? = null,
-        ownPackage: String = "io.github.mangi.eta",
+        ownPackage: String = "io.github.icexxl.etax",
     ): CanvasLaunchPlan {
         if (!virtualDisplayEnabled) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "virtual_disabled")
         if (!backendAvailable) return CanvasLaunchPlan(CanvasTarget.MAIN_DISPLAY, "backend_unavailable")

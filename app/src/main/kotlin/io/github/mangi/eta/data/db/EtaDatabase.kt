@@ -27,8 +27,10 @@ import androidx.room.migration.Migration
         UserPersonaEntity::class,
         ScheduledTaskEntity::class,
         ScheduledTaskRunEntity::class,
+        ProjectEntity::class,
+        SubagentSessionEntity::class,
     ],
-    version = 31,
+    version = 37,
     exportSchema = false,
 )
 internal abstract class EtaDatabase : RoomDatabase() {
@@ -39,6 +41,8 @@ internal abstract class EtaDatabase : RoomDatabase() {
     abstract fun mcpServerDao(): McpServerDao
     abstract fun characterDao(): CharacterDao
     abstract fun scheduledTaskDao(): ScheduledTaskDao
+    abstract fun projectDao(): ProjectDao
+    abstract fun subagentSessionDao(): SubagentSessionDao
 
     companion object {
         @Volatile
@@ -77,10 +81,22 @@ internal abstract class EtaDatabase : RoomDatabase() {
                         MIGRATION_28_29,
                         MIGRATION_29_30,
                         MIGRATION_30_31,
+                        MIGRATION_31_32,
+                        MIGRATION_32_33,
+                        MIGRATION_33_34,
+                        MIGRATION_34_35,
+                        MIGRATION_35_36,
+                        MIGRATION_36_37,
                     )
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
-                        override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) { createTextChunkCleanup(db) }
+                        override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            createTextChunkCleanup(db)
+                            createSubagentCleanup(db)
+                        }
+                        override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            createTextChunkCleanup(db)
+                            createSubagentCleanup(db)
+                        }
                     })
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
@@ -223,9 +239,160 @@ internal abstract class EtaDatabase : RoomDatabase() {
         }
 
         internal val MIGRATION_30_31 = Migration(30, 31) { database ->
-            database.execSQL("ALTER TABLE mcp_servers ADD COLUMN preset_id TEXT NOT NULL DEFAULT ''")
-            database.execSQL("ALTER TABLE mcp_servers ADD COLUMN auth_config_json TEXT NOT NULL DEFAULT ''")
-            database.execSQL("ALTER TABLE mcp_servers ADD COLUMN approval_overrides_json TEXT NOT NULL DEFAULT ''")
+            if (!hasColumn(database, "conversation_messages", "sources_json")) {
+                database.execSQL(
+                    "ALTER TABLE conversation_messages ADD COLUMN sources_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            }
+        }
+
+        internal val MIGRATION_31_32 = Migration(31, 32) { database ->
+            // 兼容 EtaX 2.0.5–2.0.9 已占用 v31 的老设备：补齐上游 v31 的 sources_json，
+            // 并把 EtaX 旧版自定义 MCP 扩展列平滑收口回上游标准 mcp_servers 表结构，保留已配置服务。
+            if (!hasColumn(database, "conversation_messages", "sources_json")) {
+                database.execSQL(
+                    "ALTER TABLE conversation_messages ADD COLUMN sources_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            }
+            val hasLegacyEtaxMcpColumns = hasTable(database, "mcp_servers") && (
+                hasColumn(database, "mcp_servers", "preset_id") ||
+                    hasColumn(database, "mcp_servers", "auth_config_json") ||
+                    hasColumn(database, "mcp_servers", "approval_overrides_json") ||
+                    hasColumn(database, "mcp_servers", "auth_type")
+                )
+            if (hasLegacyEtaxMcpColumns) {
+                database.execSQL(
+                    "CREATE TABLE mcp_servers_upstream (" +
+                        "id TEXT NOT NULL PRIMARY KEY, " +
+                        "name TEXT NOT NULL, " +
+                        "url TEXT NOT NULL, " +
+                        "enabled INTEGER NOT NULL, " +
+                        "protocol_mode TEXT NOT NULL, " +
+                        "authorization_type TEXT NOT NULL, " +
+                        "tools_json TEXT NOT NULL, " +
+                        "enabled_tool_names_json TEXT NOT NULL, " +
+                        "created_at INTEGER NOT NULL, " +
+                        "sort_order INTEGER NOT NULL, " +
+                        "last_refreshed_at INTEGER, " +
+                        "last_protocol_version TEXT, " +
+                        "tools_expire_at INTEGER, " +
+                        "tools_truncation_reason TEXT)"
+                )
+                database.execSQL(
+                    "INSERT INTO mcp_servers_upstream (" +
+                        "id, name, url, enabled, protocol_mode, authorization_type, tools_json, " +
+                        "enabled_tool_names_json, created_at, sort_order, last_refreshed_at, " +
+                        "last_protocol_version, tools_expire_at, tools_truncation_reason) " +
+                        "SELECT id, name, url, enabled, protocol_mode, authorization_type, tools_json, " +
+                        "enabled_tool_names_json, created_at, sort_order, last_refreshed_at, " +
+                        "last_protocol_version, tools_expire_at, tools_truncation_reason FROM mcp_servers"
+                )
+                database.execSQL("DROP TABLE mcp_servers")
+                database.execSQL("ALTER TABLE mcp_servers_upstream RENAME TO mcp_servers")
+                createTextChunkCleanup(database)
+            }
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS projects (" +
+                    "id TEXT NOT NULL PRIMARY KEY, " +
+                    "name TEXT NOT NULL, " +
+                    "instructions TEXT NOT NULL, " +
+                    "working_dir_kind TEXT NOT NULL DEFAULT 'none', " +
+                    "working_dir_path TEXT, " +
+                    "created_at INTEGER NOT NULL, " +
+                    "updated_at INTEGER NOT NULL)"
+            )
+            if (!hasColumn(database, "conversations", "project_id")) {
+                database.execSQL("ALTER TABLE conversations ADD COLUMN project_id TEXT")
+            }
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_conversations_project_id ON conversations (project_id)"
+            )
+        }
+
+        internal val MIGRATION_32_33 = Migration(32, 33) { database ->
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN api_protocol_override TEXT")
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN base_url_override TEXT")
+        }
+
+        internal val MIGRATION_33_34 = Migration(33, 34) { database ->
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens INTEGER")
+        }
+
+        internal val MIGRATION_34_35 = Migration(34, 35) { database ->
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN reasoning_field TEXT")
+        }
+
+        internal val MIGRATION_35_36 = Migration(35, 36) { database ->
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS subagent_sessions (" +
+                    "id TEXT NOT NULL, " +
+                    "session_scope_key TEXT NOT NULL, " +
+                    "subagent_id TEXT NOT NULL, " +
+                    "conversation_id TEXT, " +
+                    "parent_tool_call_id TEXT NOT NULL, " +
+                    "description TEXT NOT NULL, " +
+                    "prompt TEXT NOT NULL, " +
+                    "readonly_mode INTEGER NOT NULL, " +
+                    "forked_context INTEGER NOT NULL, " +
+                    "model_id TEXT NOT NULL, " +
+                    "model_display_name TEXT NOT NULL, " +
+                    "status TEXT NOT NULL, " +
+                    "stop_reason TEXT NOT NULL, " +
+                    "transcript_json TEXT NOT NULL, " +
+                    "steps_json TEXT NOT NULL, " +
+                    "output_text TEXT NOT NULL, " +
+                    "error_text TEXT, " +
+                    "usage_json TEXT NOT NULL, " +
+                    "total_tool_steps INTEGER NOT NULL, " +
+                    "has_sensitive_reads INTEGER NOT NULL, " +
+                    "created_at INTEGER NOT NULL, " +
+                    "updated_at INTEGER NOT NULL, " +
+                    "PRIMARY KEY(id))"
+            )
+            database.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS index_subagent_sessions_session_scope_key_subagent_id " +
+                    "ON subagent_sessions(session_scope_key, subagent_id)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_subagent_sessions_conversation_id " +
+                    "ON subagent_sessions(conversation_id)"
+            )
+            database.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_subagent_sessions_updated_at " +
+                    "ON subagent_sessions(updated_at)"
+            )
+            createTextChunkCleanup(database)
+            createSubagentCleanup(database)
+        }
+
+        internal val MIGRATION_36_37 = Migration(36, 37) { database ->
+            database.execSQL("ALTER TABLE provider_models ADD COLUMN max_output_tokens_override INTEGER")
+        }
+
+        private fun createSubagentCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+            if (!hasTable(database, "subagent_sessions")) return
+            database.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS conversations_subagent_cleanup AFTER DELETE ON conversations " +
+                    "BEGIN DELETE FROM subagent_sessions WHERE conversation_id = OLD.id OR session_scope_key = OLD.id; END"
+            )
+        }
+
+        private fun hasTable(database: androidx.sqlite.db.SupportSQLiteDatabase, name: String): Boolean =
+            database.query(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                arrayOf(name),
+            ).use { it.moveToFirst() }
+
+        private fun hasColumn(
+            database: androidx.sqlite.db.SupportSQLiteDatabase,
+            table: String,
+            column: String,
+        ): Boolean = database.query("PRAGMA table_info($table)").use { cursor ->
+            val nameIdx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) {
+                if (nameIdx >= 0 && cursor.getString(nameIdx) == column) return true
+            }
+            false
         }
 
         private fun createTextChunkCleanup(database: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -233,9 +400,12 @@ internal abstract class EtaDatabase : RoomDatabase() {
                 "runtime_inflight_runs" to "run_id", "conversation_context_checkpoints" to "conversation_id",
                 "conversation_messages" to "id", "conversations" to "id",
                 "mcp_servers" to "id")
-                .plus(if (database.version >= 21 || database.query(
-                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'roleplay_characters'"
-                ).use { it.moveToFirst() }) mapOf("roleplay_characters" to "id", "roleplay_user_persona" to "id") else emptyMap())
+                .plus(if (database.version >= 21 || hasTable(database, "roleplay_characters")) {
+                    mapOf("roleplay_characters" to "id", "roleplay_user_persona" to "id")
+                } else emptyMap())
+                .plus(if (database.version >= 36 || hasTable(database, "subagent_sessions")) {
+                    mapOf("subagent_sessions" to "id")
+                } else emptyMap())
                 .forEach { (table, key) ->
                     database.execSQL("CREATE TRIGGER IF NOT EXISTS ${table}_text_cleanup AFTER DELETE ON $table " +
                         "BEGIN DELETE FROM agent_text_chunks WHERE owner_table = '$table' AND owner_id = OLD.$key; END")

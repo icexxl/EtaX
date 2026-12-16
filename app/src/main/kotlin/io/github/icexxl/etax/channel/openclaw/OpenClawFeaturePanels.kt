@@ -22,12 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Ai
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.CollapseList
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
+import top.yukonga.miuix.kmp.icon.symbol.Maintenance
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,7 +104,7 @@ internal fun OpenClawReasoningBlock(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Ai),
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = MiuixTheme.colorScheme.primary.copy(alpha = 0.85f),
@@ -117,7 +118,7 @@ internal fun OpenClawReasoningBlock(
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                painter = rememberSymbolPainter(if (expanded) MiuixIcons.Symbol.CollapseList else MiuixIcons.Symbol.ExpandList),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
                 tint = ink.copy(alpha = 0.48f),
@@ -171,7 +172,7 @@ internal fun OpenClawToolsStrip(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Build,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Maintenance),
                 contentDescription = null,
                 modifier = Modifier.size(13.dp),
                 tint = MiuixTheme.colorScheme.primary.copy(alpha = 0.8f),
@@ -186,7 +187,7 @@ internal fun OpenClawToolsStrip(
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                painter = rememberSymbolPainter(if (expanded) MiuixIcons.Symbol.CollapseList else MiuixIcons.Symbol.ExpandList),
                 contentDescription = null,
                 modifier = Modifier.size(15.dp),
                 tint = ink.copy(alpha = 0.45f),
@@ -256,7 +257,7 @@ internal fun OpenClawThinkingChip(
                 .padding(horizontal = 9.dp, vertical = 5.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Ai),
                 contentDescription = "思考强度",
                 modifier = Modifier.size(14.dp),
                 tint = chipFg,
@@ -413,7 +414,7 @@ internal fun OpenClawStatusBanner(
         if (dismissible) {
             Spacer(modifier = Modifier.width(6.dp))
             Icon(
-                imageVector = Icons.Rounded.Close,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                 contentDescription = "关闭提示",
                 modifier = Modifier
                     .size(16.dp)

@@ -7,6 +7,7 @@ import android.os.Looper
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.mcp.server.McpServerHostSettingsRepository
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.core.AppStrings
 import java.util.concurrent.CopyOnWriteArraySet
@@ -29,7 +30,6 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
 
     override fun onCreate() {
         super.onCreate()
-        io.github.icexxl.etax.enhance.mcp.ui.registerMcpOAuthUiHooks()
         AppStrings.init(this)
         Prefs.initLocal(this)
         io.github.icexxl.etax.enhance.safety.AppAccessStore.init(this)
@@ -38,8 +38,8 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
             return
         }
         container = AppContainer(this).also(AppContainer::initialize)
-        // 免 Root 虚拟屏的 Stellar 后台服务：启动时维护常驻连接。
         io.github.icexxl.etax.channel.vscreen.VScreenBackend.init(this)
+        McpServerHostSettingsRepository.init(this)
         XposedServiceHelper.registerListener(this)
     }
 

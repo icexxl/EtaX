@@ -20,11 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
+import io.github.mangi.eta.ui.components.rememberSymbolVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,11 +67,17 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Check
-import top.yukonga.miuix.kmp.icon.glass.File
-import top.yukonga.miuix.kmp.icon.glass.More
-import top.yukonga.miuix.kmp.icon.glass.NewMessage
-import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
+import top.yukonga.miuix.kmp.icon.symbol.Compress
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
+import top.yukonga.miuix.kmp.icon.symbol.File
+import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.NewMessage
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterials
@@ -193,7 +195,7 @@ internal fun OpenClawTopBarHeader(
                         modifier = Modifier.widthIn(max = 168.dp),
                     )
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandList),
                         contentDescription = null,
                         modifier = Modifier.size(13.dp),
                         tint = chevronColor,
@@ -228,7 +230,7 @@ internal fun OpenClawTopBarHeader(
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandList),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                     tint = chevronColor,
@@ -307,7 +309,7 @@ internal fun OpenClawTopBarMenu(
         ),
     ) {
         Icon(
-            imageVector = MiuixIcons.Glass.More,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
             modifier = Modifier
                 .size(28.dp)
                 .glassPopupAnchorContent(moreAnchor),
@@ -325,7 +327,7 @@ internal fun OpenClawTopBarMenu(
                 backdrop = overlayBackdrop,
                 anchorContent = {
                     Icon(
-                        imageVector = MiuixIcons.Glass.More,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
                         contentDescription = null,
                         modifier = Modifier.size(28.dp),
                         tint = MiuixTheme.colorScheme.onSurface,
@@ -356,7 +358,7 @@ internal fun OpenClawTopBarMenu(
                 )
                 GlassPopupItem(
                     text = "新建会话",
-                    icon = MiuixIcons.Glass.NewMessage,
+                    icon = rememberSymbolVector(MiuixIcons.Symbol.NewMessage),
                     onClick = {
                         show = false
                         store.newSession(state.currentAgentId)
@@ -365,7 +367,7 @@ internal fun OpenClawTopBarMenu(
                 if (state.currentSessionKey != null) {
                     GlassPopupItem(
                         text = "搜索消息",
-                        icon = Icons.Rounded.Search,
+                        icon = rememberSymbolVector(MiuixIcons.Symbol.Search),
                         enabled = state.messages.isNotEmpty(),
                         onClick = {
                             show = false
@@ -374,7 +376,7 @@ internal fun OpenClawTopBarMenu(
                     )
                     GlassPopupItem(
                         text = "导出对话",
-                        icon = MiuixIcons.Glass.File,
+                        icon = rememberSymbolVector(MiuixIcons.Symbol.File),
                         enabled = state.messages.isNotEmpty(),
                         onClick = {
                             show = false
@@ -383,7 +385,7 @@ internal fun OpenClawTopBarMenu(
                     )
                     GlassPopupItem(
                         text = if (state.isCompacting) "正在压缩上下文…" else "压缩上下文",
-                        icon = Icons.Rounded.Compress,
+                        icon = rememberSymbolVector(MiuixIcons.Symbol.Compress),
                         enabled = !state.isCompacting && !state.isResetting && !state.isRunActive,
                         onClick = {
                             show = false
@@ -392,7 +394,7 @@ internal fun OpenClawTopBarMenu(
                     )
                     GlassPopupItem(
                         text = if (state.isResetting) "正在重置会话…" else "重置当前会话",
-                        icon = Icons.Rounded.Refresh,
+                        icon = rememberSymbolVector(MiuixIcons.Symbol.Refresh),
                         enabled = !state.isCompacting && !state.isResetting,
                         onClick = {
                             show = false
@@ -429,7 +431,7 @@ internal fun OpenClawTopBarMenu(
                 )
                 GlassPopupItem(
                     text = "设置",
-                    icon = MiuixIcons.Glass.SettingsOutline,
+                    icon = rememberSymbolVector(MiuixIcons.Symbol.Settings),
                     onClick = {
                         show = false
                         onOpenSettings()
@@ -618,7 +620,7 @@ internal fun GlassSelectablePopupItem(
             }
         }
         Icon(
-            imageVector = MiuixIcons.Basic.Check,
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok, weight = SymbolWeights.Max),
             contentDescription = null,
             modifier = Modifier
                 .padding(start = GlassPopupDefaults.ItemIconGap)

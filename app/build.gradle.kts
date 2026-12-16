@@ -45,9 +45,9 @@ android {
         applicationId = "io.github.icexxl.etax"
         minSdk = 34
         targetSdk = 37
-        // EtaX 保持自己的单调版本序列，不采用上游日期版本号（跟随上游 4.0 大版本升级至 2.0.x）。
-        versionCode = 20009
-        versionName = "2.0.9"
+        // EtaX 保持自己的单调版本序列，不采用上游日期版本号（合并上游 4.0.1+ 升级至 2.1.0）。
+        versionCode = 20100
+        versionName = "2.1.0"
 
         ndk {
             // 同时过滤本地与依赖 AAR 的原生库，确保 APK 仅包含 ARM64。
@@ -75,8 +75,6 @@ android {
         }
         release {
             versionNameSuffix = buildMetadataSuffix
-            // 有 ETA_RELEASE_* 环境变量才签名；缺失时产出未签名包，
-            // 避免本地/无凭据环境直接在构建期失败。发布前必须确认已签名。
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -174,12 +172,12 @@ dependencies {
     implementation(libs.miuix.ui)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.glass)
-    implementation(libs.miuix.glass.icons)
+    implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.material)
     implementation(libs.miuix.nav)
     implementation(libs.miuix.preference)
-    implementation(libs.material.icons.extended)
     implementation(libs.androidx.navigationevent)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.activity.compose)
@@ -188,8 +186,7 @@ dependencies {
     implementation(libs.ratex.android)
     implementation(libs.hidden.api.bypass)
 
-    // 免 Root 虚拟屏的后台进程由 Stellar（Shizuku 分支）的 shell 用户 (uid 2000) 托管。
-    // Stellar 官方发布物缺少 aidl/shared/userservice，故以本地模块内联其客户端源码。
+    // 免 Root 虚拟屏与 OpenClaw 独立模块
     implementation(project(":stellar-api"))
     implementation(project(":openclaw-core"))
     implementation(project(":vscreen-core"))

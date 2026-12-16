@@ -268,10 +268,7 @@ internal class GuiInteractionTools(
             val (px, py) = pacing.within(left, top, right, bottom)
             ScreenPoint(px, py)
         } else {
-            ScreenPoint(
-                x = ((first.x.toLong() + second.x.toLong()) / 2L).toInt(),
-                y = ((first.y.toLong() + second.y.toLong()) / 2L).toInt(),
-            )
+            centerPoint
         }
         sleepWithCancel(pacing.approach())
         return clearOverlay(displayId, point) {
