@@ -113,13 +113,18 @@ internal class OpenClawFluidCloudBridge(
                 sessionError.orEmpty()
             }
             val title = if (success) "$activeAgentName 已回复" else "$activeAgentName 回复失败"
+            val targetSession = activeSessionKey.ifBlank { sessionKey }
+            val viewingTarget = MainActivity.isInForeground &&
+                targetSession.isNotBlank() &&
+                AgentExecutionService.activeOpenClawSessionKey == targetSession
             AgentExecutionService.publishCompletion(
                 context = appContext,
                 success = success,
                 preview = preview,
-                openClawSessionKey = activeSessionKey.ifBlank { sessionKey },
+                openClawSessionKey = targetSession,
                 customTitle = title,
-                isAppForeground = MainActivity.isInForeground,
+                isAppForeground = viewingTarget,
+                persistUntilOpened = !viewingTarget,
             )
         } else {
             AgentExecutionService.updateOpenClawStatus(appContext, status = null)

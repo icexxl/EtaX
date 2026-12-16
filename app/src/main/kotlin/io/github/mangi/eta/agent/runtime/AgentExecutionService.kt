@@ -82,6 +82,9 @@ internal class AgentExecutionService : Service() {
         if (instance === this) instance = null
         // 销毁时同样收回本服务拥有的任务。回收在独立有界工作线程上完成，不阻塞 Main。
         stopQueue.close(leases.drainOwner(owner))
+        if (leases.count() == 0) {
+            resetTransientStatusOnMain()
+        }
         super.onDestroy()
     }
 
@@ -95,6 +98,7 @@ internal class AgentExecutionService : Service() {
 
     private fun refreshNotification() {
         if (leases.closeOwnerIfIdle(owner)) {
+            resetTransientStatusOnMain()
             foregroundActive = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -366,6 +370,10 @@ internal class AgentExecutionService : Service() {
         fun supportsLiveUpdate(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
 
         @Volatile internal var onOpenVirtualDisplayStage: (() -> Unit)? = null
+        /** 当前前台正停留在模型对话页时对应的会话 ID（不在前台或切到其他页时为 null）。 */
+        @Volatile internal var activeModelConversationId: String? = null
+        /** 当前前台正停留在 OpenClaw 对话页时对应的 sessionKey（不在前台或切到其他页时为 null）。 */
+        @Volatile internal var activeOpenClawSessionKey: String? = null
 
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
@@ -392,6 +400,18 @@ internal class AgentExecutionService : Service() {
         private var lastOpenClawDetailPublishUptimeMs: Long = 0L
         private var completionState: CompletionState? = null
         private val completionTimeoutRunnable = Runnable { dismissCompletionOnMain() }
+
+        private fun resetTransientStatusOnMain() {
+            runStatus = null
+            activeRunCount = 0
+            currentDetailText = ""
+            currentVirtualDisplayActive = false
+            currentVirtualDisplayAppName = ""
+            publishedSignature = null
+            openClawStatus = null
+            openClawDetailText = ""
+            openClawSignature = null
+        }
 
         private fun clearCompletionStateOnMain() {
             mainHandler.removeCallbacks(completionTimeoutRunnable)
@@ -514,9 +534,42 @@ internal class AgentExecutionService : Service() {
             }
         }
 
+        /** 主动收起当前“已完成/已失败”灵动岛胶囊（例如用户点击或已切回目标会话）。 */
+        fun dismissCompletion() {
+            mainHandler.post {
+                if (completionState != null) {
+                    dismissCompletionOnMain()
+                }
+            }
+        }
+
+        /** 用户打开并查看了对应模型会话或 OpenClaw 会话时，自动收起该条持久完成态灵动岛。 */
+        fun dismissCompletionIfViewed(
+            conversationId: String? = null,
+            openClawSessionKey: String? = null,
+            clearArchived: Boolean = false,
+        ) {
+            mainHandler.post {
+                val current = completionState ?: return@post
+                val matched = when {
+                    !openClawSessionKey.isNullOrBlank() && current.openClawSessionKey == openClawSessionKey -> true
+                    !conversationId.isNullOrBlank() && current.conversationId == conversationId -> true
+                    !conversationId.isNullOrBlank() &&
+                        current.conversationId.isBlank() &&
+                        current.openClawSessionKey.isBlank() &&
+                        current.archivedKey.isBlank() -> true
+                    clearArchived && current.archivedKey.isNotBlank() -> true
+                    else -> false
+                }
+                if (matched) {
+                    dismissCompletionOnMain()
+                }
+            }
+        }
+
         /**
-         * 任务完成时无缝将流体云胶囊切到“已完成/已失败”并保留回答摘要一小段时间，
-         * 避免回答刚出来胶囊就瞬间消失；不再额外发送一条普通完成通知。
+         * 任务完成时无缝将灵动岛（流体云）胶囊切到“已完成/已失败”并展示回答摘要；
+         * 当用户不在当前目标会话界面（[persistUntilOpened] 为 true）时持久保留，直到用户打开查看或手动关闭。
          */
         fun publishCompletion(
             context: Context,
@@ -528,6 +581,8 @@ internal class AgentExecutionService : Service() {
             openClawSessionKey: String = "",
             customTitle: String = "",
             isAppForeground: Boolean = false,
+            persistUntilOpened: Boolean = !isAppForeground,
+            onStartFailed: (() -> Unit)? = null,
         ) {
             val appContext = context.applicationContext
             val cleanPreview = compactPreview(preview)
@@ -560,14 +615,20 @@ internal class AgentExecutionService : Service() {
                 openClawDetailText = ""
                 openClawSignature = null
                 if (held && instance == null) {
-                    runCatching {
+                    val started = runCatching {
                         appContext.startForegroundService(Intent(appContext, AgentExecutionService::class.java))
+                    }
+                    if (started.isFailure) {
+                        clearCompletionStateOnMain()
+                        onStartFailed?.invoke()
+                        return@post
                     }
                 } else {
                     instance?.takeIf { it.foregroundActive }?.refreshNotification()
                 }
-                val holdMs = if (isAppForeground) FOREGROUND_COMPLETION_HOLD_MS else BACKGROUND_COMPLETION_HOLD_MS
-                mainHandler.postDelayed(completionTimeoutRunnable, holdMs)
+                if (!persistUntilOpened) {
+                    mainHandler.postDelayed(completionTimeoutRunnable, FOREGROUND_COMPLETION_HOLD_MS)
+                }
             }
         }
 

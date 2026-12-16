@@ -15,6 +15,7 @@ import io.github.icexxl.etax.channel.openclaw.OpenClawReplyReceiver
 import io.github.icexxl.etax.channel.openclaw.OpenClawSettings
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.model.provider.AgentHttpClient
+import io.github.mangi.eta.agent.runtime.AgentExecutionService
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.ui.MainActivity
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
@@ -65,6 +66,41 @@ internal object EtaXHost {
         }
     }
 
+    /**
+     * 将 OpenClaw 回复统一投递到系统灵动岛（Live Update），持久保留直到用户打开对应会话或手动关闭；
+     * 仅在不支持灵动岛的旧系统（Android 14–15）或系统拦截后台前台服务启动时回退普通通知。
+     */
+    fun publishOpenClawReplyToLiveUpdate(
+        context: Context,
+        sessionKey: String,
+        agentName: String,
+        body: String,
+        fallbackToNotifier: Boolean = true,
+    ): Boolean {
+        val appContext = context.applicationContext
+        val cleanAgent = agentName.trim().ifBlank { "OpenClaw" }
+        val notifier = createOpenClawNotifier(appContext)
+        if (!AgentExecutionService.supportsLiveUpdate()) {
+            return notifier.notify(sessionKey, cleanAgent, body)
+        }
+        runCatching { notifier.clear(sessionKey) }
+        AgentExecutionService.publishCompletion(
+            context = appContext,
+            success = true,
+            preview = body,
+            openClawSessionKey = sessionKey,
+            customTitle = "$cleanAgent 已回复",
+            isAppForeground = false,
+            persistUntilOpened = true,
+            onStartFailed = if (fallbackToNotifier) {
+                { runCatching { notifier.notify(sessionKey, cleanAgent, body) } }
+            } else {
+                null
+            },
+        )
+        return true
+    }
+
     fun createOpenClawStore(
         application: Application,
         scope: CoroutineScope,
@@ -72,6 +108,14 @@ internal object EtaXHost {
         client = createOpenClawClient(),
         settings = OpenClawSettings(application),
         notifier = createOpenClawNotifier(application),
+        onMessageAlert = { sessionKey, agentName, body ->
+            publishOpenClawReplyToLiveUpdate(
+                context = application,
+                sessionKey = sessionKey,
+                agentName = agentName,
+                body = body,
+            )
+        },
         onEvictConnections = { AgentHttpClient.client.connectionPool.evictAll() },
         warnLog = { AndroidAgentLogger.warn(it) },
     ).apply {

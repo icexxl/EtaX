@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.mangi.eta.agent.runtime.AgentExecutionService
 import io.github.mangi.eta.agent.runtime.AgentRuntimeService
 import io.github.mangi.eta.agent.voice.EtaAssistantOverlayService
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -78,13 +79,16 @@ class MainActivity : ComponentActivity() {
                         assistantConversationKey = launchRequests.assistantConversationKey,
                         requestedConversationId = launchRequests.conversationId,
                         onRequestedConversationOpened = {
+                            val openedId = launchRequests.conversationId
                             launchRequests = launchRequests.copy(conversationId = null)
                             intent?.action = null
+                            AgentExecutionService.dismissCompletionIfViewed(conversationId = openedId)
                         },
                         requestedArchivedConversation = launchRequests.archivedConversation,
                         onArchivedConversationOpened = {
                             launchRequests = launchRequests.copy(archivedConversation = null)
                             intent?.action = null
+                            AgentExecutionService.dismissCompletionIfViewed(clearArchived = true)
                         },
                         requestedScheduledTaskId = launchRequests.scheduledTaskId,
                         onScheduledTaskOpened = {
@@ -93,10 +97,12 @@ class MainActivity : ComponentActivity() {
                         },
                         requestedOpenClawSessionKey = launchRequests.openClawSessionKey,
                         onOpenClawSessionOpened = {
+                            val openedSession = launchRequests.openClawSessionKey
                             launchRequests = launchRequests.copy(openClawSessionKey = null)
                             intent?.action = null
                             intent?.removeExtra(EXTRA_OPENCLAW_SESSION)
                             intent?.removeExtra(EXTRA_OPENCLAW_AGENT)
+                            AgentExecutionService.dismissCompletionIfViewed(openClawSessionKey = openedSession)
                         },
                         sharedContent = launchRequests.sharedContent,
                         onSharedContentAccepted = {

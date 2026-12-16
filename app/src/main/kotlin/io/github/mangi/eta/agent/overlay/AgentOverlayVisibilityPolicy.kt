@@ -53,9 +53,13 @@ internal object AgentOverlayVisibilityPolicy {
         hasPendingConfirmation: Boolean = false,
     ): Boolean = virtualDisplayActive && supportsLiveUpdate && !stageExpanded && !hasPendingConfirmation
 
+    /**
+     * 模型任务完成后不再弹出悬浮半屏结果卡片；统一交由灵动岛（Live Update）显示“已完成”
+     * 并持久保留至用户打开对应会话查看或手动关闭。
+     */
     internal fun shouldShowResultCard(
         hasExecutedForegroundTool: Boolean,
         handoffSource: String?,
         etaUiInForeground: Boolean,
-    ): Boolean = hasExecutedForegroundTool && !shouldSuppressOverlayInEtaUi(handoffSource, etaUiInForeground, virtualDisplayActive = false)
+    ): Boolean = false
 }

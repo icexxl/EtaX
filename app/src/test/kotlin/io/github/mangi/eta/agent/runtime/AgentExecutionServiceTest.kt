@@ -173,9 +173,58 @@ class AgentExecutionServiceTest {
                 )
             }
 
-            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(31))
+            // 后台完成态灵动岛持久保留，不会在 30 秒后自动消失；直到用户打开对应会话才收起。
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(5))
+            assertEquals(1, manager.activeNotifications.size)
+
+            AgentExecutionService.dismissCompletionIfViewed(conversationId = "other-conv")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, manager.activeNotifications.size)
+
+            AgentExecutionService.dismissCompletionIfViewed(conversationId = "conv-99")
+            shadowOf(Looper.getMainLooper()).idle()
             assertTrue(manager.activeNotifications.isEmpty())
         } finally {
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.destroy()
+        }
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun openClawCompletionPersistsInIslandUntilMatchingSessionIsOpened() {
+        val context = RuntimeEnvironment.getApplication()
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val leaseId = AgentExecutionService.OPENCLAW_LEASE_ID
+        assertTrue(AgentExecutionService.acquire(context, leaseId) {})
+        val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
+        try {
+            AgentExecutionService.publishCompletion(
+                context = context,
+                success = true,
+                preview = "OpenClaw 已整理完文档",
+                openClawSessionKey = "agent:main:eta:direct:doc",
+                customTitle = "OpenClaw 已回复",
+                isAppForeground = false,
+                persistUntilOpened = true,
+            )
+            AgentExecutionService.release(leaseId)
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(1, manager.activeNotifications.size)
+            val sbn = manager.activeNotifications.single()
+            assertEquals("OpenClaw 已回复", sbn.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+            assertTrue(sbn.notification.extras.getBoolean("android.requestPromotedOngoing"))
+
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(10))
+            assertEquals(1, manager.activeNotifications.size)
+
+            AgentExecutionService.dismissCompletionIfViewed(openClawSessionKey = "agent:main:eta:direct:doc")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(manager.activeNotifications.isEmpty())
+        } finally {
+            AgentExecutionService.dismissCompletion()
             AgentExecutionService.release(leaseId)
             shadowOf(Looper.getMainLooper()).idle()
             controller.destroy()

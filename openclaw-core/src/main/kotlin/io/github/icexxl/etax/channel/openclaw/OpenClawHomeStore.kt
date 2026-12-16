@@ -42,6 +42,7 @@ class OpenClawHomeStore(
     private val client: OpenClawApi,
     private val settings: OpenClawSettings,
     private val notifier: OpenClawNotifier? = null,
+    private val onMessageAlert: ((sessionKey: String, agentName: String, body: String) -> Unit)? = null,
     private val onEvictConnections: () -> Unit = {},
     private val warnLog: (String) -> Unit = {},
 ) {
@@ -1888,7 +1889,14 @@ class OpenClawHomeStore(
         val agentName = _state.value.agents.firstOrNull { it.id == agentId }?.name
             ?: agentId
             ?: "OpenClaw"
-        runCatching { notifier?.notify(sessionKey, agentName, body) }
+        val customAlert = onMessageAlert
+        runCatching {
+            if (customAlert != null) {
+                customAlert(sessionKey, agentName, body)
+            } else {
+                notifier?.notify(sessionKey, agentName, body)
+            }
+        }
             .onFailure { warnLog("OpenClaw notify error: ${it.javaClass.simpleName}: ${it.message}") }
     }
 

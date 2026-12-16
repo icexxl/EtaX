@@ -644,6 +644,39 @@ class OpenClawHomeStoreTest {
         sseStore.stop()
     }
 
+    @Test fun `background reply invokes onMessageAlert callback for live update routing`() {
+        api.enableSse = true
+        val alerts = mutableListOf<Triple<String, String, String>>()
+        val alertStore = OpenClawHomeStore(
+            client = api,
+            settings = settings,
+            onMessageAlert = { sessionKey, agentName, body ->
+                alerts.add(Triple(sessionKey, agentName, body))
+            },
+        )
+        alertStore.attach(scope)
+        alertStore.start()
+        api.agentCalls.single().complete(
+            Result.success(AgentsResponse(agents = listOf(AgentDto("a", name = "助手A")), defaultAgentId = "a")),
+        )
+        val sessionKey = "agent:a:eta:direct:bg"
+        api.sessionCalls.single().result.complete(
+            Result.success(SessionsResponse(sessions = listOf(session(agentId = "a", key = sessionKey)))),
+        )
+        val activeSse = api.sseCalls.last()
+        activeSse.onEvent(OpenClawSseEvent.Connected)
+        alertStore.setChatScreenVisible(false)
+
+        activeSse.onEvent(
+            OpenClawSseEvent.Record(
+                OutboundRecord(seq = 40L, conversationId = sessionKey, role = "assistant", text = "后台处理完成了"),
+            ),
+        )
+        assertEquals(1, alerts.size)
+        assertEquals(Triple(sessionKey, "助手A", "后台处理完成了"), alerts.single())
+        alertStore.stop()
+    }
+
     private fun session(agentId: String, key: String = "agent:$agentId:eta:direct:one") =
         SessionDto(sessionKey = key, agentId = agentId)
 }

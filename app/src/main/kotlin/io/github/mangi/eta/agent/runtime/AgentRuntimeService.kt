@@ -443,6 +443,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                         } else {
                             result.error.orEmpty().trim()
                         }
+                        val viewingTarget = MainActivity.isInForeground &&
+                            conversationId.isNotBlank() &&
+                            AgentExecutionService.activeModelConversationId == conversationId
                         AgentExecutionService.publishCompletion(
                             context = this@AgentRuntimeService,
                             success = result.ok,
@@ -450,7 +453,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                             conversationId = conversationId,
                             archivedSource = archive?.first.orEmpty(),
                             archivedKey = archive?.second.orEmpty(),
-                            isAppForeground = MainActivity.isInForeground,
+                            isAppForeground = viewingTarget,
+                            persistUntilOpened = !viewingTarget,
                         )
                     }
                     AgentExecutionService.release("run:${request.runId}")

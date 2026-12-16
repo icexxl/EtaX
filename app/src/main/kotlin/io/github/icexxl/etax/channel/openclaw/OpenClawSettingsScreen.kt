@@ -287,14 +287,15 @@ internal fun OpenClawSettingsScreen(
                                 if (!notificationsGranted) {
                                     permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else {
-                                    val posted = notifier.notify(
+                                    val posted = io.github.icexxl.etax.host.EtaXHost.publishOpenClawReplyToLiveUpdate(
+                                        context = context,
                                         sessionKey = "agent:test:eta:direct:preview",
-                                        title = "OpenClaw",
-                                        text = "这是一条测试提醒：如看到横幅与提示音，说明消息通知已就绪。",
+                                        agentName = "OpenClaw",
+                                        body = "这是一条测试提醒：回复已收纳至灵动岛，点击即可打开查看。",
                                     )
                                     Toast.makeText(
                                         context,
-                                        if (posted) "已发送测试通知" else "通知渠道被系统关闭，请检查系统通知设置",
+                                        if (posted) "已发送灵动岛测试提醒" else "通知渠道被系统关闭，请检查系统通知设置",
                                         Toast.LENGTH_SHORT,
                                     ).show()
                                 }

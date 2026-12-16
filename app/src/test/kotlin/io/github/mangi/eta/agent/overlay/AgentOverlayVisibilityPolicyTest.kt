@@ -83,6 +83,7 @@ class AgentOverlayVisibilityPolicyTest {
             ),
         )
 
+        // 模型任务完成后不再弹出悬浮半屏结果卡片，统一由灵动岛持久展示。
         assertFalse(
             AgentOverlayVisibilityPolicy.shouldShowResultCard(
                 hasExecutedForegroundTool = true,
@@ -90,14 +91,14 @@ class AgentOverlayVisibilityPolicyTest {
                 etaUiInForeground = true,
             ),
         )
-        assertTrue(
+        assertFalse(
             AgentOverlayVisibilityPolicy.shouldShowResultCard(
                 hasExecutedForegroundTool = true,
                 handoffSource = AgentRuntimeWire.AGENT_UI_HANDOFF_SOURCE,
                 etaUiInForeground = false,
             ),
         )
-        assertTrue(
+        assertFalse(
             AgentOverlayVisibilityPolicy.shouldShowResultCard(
                 hasExecutedForegroundTool = true,
                 handoffSource = AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE,

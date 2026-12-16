@@ -185,6 +185,27 @@ fun AgentAppRoot(
     }
     val currentHomeMode by rememberUpdatedState(homeMode)
     val openClawStageVisible = homeMode == HomeMode.OPENCLAW && backStack.lastOrNull() == AppRoute.Home
+    var hostResumed by remember { mutableStateOf(io.github.mangi.eta.ui.MainActivity.isInForeground) }
+    val activeModelConversationId = agentState.conversationPaneState.selectedConversationId
+    val activeRoute = backStack.lastOrNull()
+    LaunchedEffect(hostResumed, homeMode, activeRoute, activeModelConversationId, openClawState.currentSessionKey) {
+        val viewingModelHome = hostResumed && homeMode == HomeMode.ETA && activeRoute == AppRoute.Home
+        val viewingOpenClawHome = hostResumed && homeMode == HomeMode.OPENCLAW && activeRoute == AppRoute.Home
+        io.github.mangi.eta.agent.runtime.AgentExecutionService.activeModelConversationId =
+            if (viewingModelHome) activeModelConversationId else null
+        io.github.mangi.eta.agent.runtime.AgentExecutionService.activeOpenClawSessionKey =
+            if (viewingOpenClawHome) openClawState.currentSessionKey else null
+        if (viewingModelHome) {
+            io.github.mangi.eta.agent.runtime.AgentExecutionService.dismissCompletionIfViewed(
+                conversationId = activeModelConversationId,
+                clearArchived = true,
+            )
+        } else if (viewingOpenClawHome) {
+            io.github.mangi.eta.agent.runtime.AgentExecutionService.dismissCompletionIfViewed(
+                openClawSessionKey = openClawState.currentSessionKey,
+            )
+        }
+    }
     LaunchedEffect(openClawStore, openClawStageVisible) {
         openClawStore.setChatScreenVisible(openClawStageVisible)
     }
@@ -230,6 +251,7 @@ fun AgentAppRoot(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
+                    hostResumed = true
                     RootAccess.refresh(context)
                     VScreenBackend.refresh()
                     permissionHealth.refreshPermissionHealth()
@@ -239,6 +261,9 @@ fun AgentAppRoot(
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    hostResumed = false
+                    io.github.mangi.eta.agent.runtime.AgentExecutionService.activeModelConversationId = null
+                    io.github.mangi.eta.agent.runtime.AgentExecutionService.activeOpenClawSessionKey = null
                     if (currentHomeMode == HomeMode.OPENCLAW) {
                         openClawStore.onHostForegroundChanged(false)
                     }

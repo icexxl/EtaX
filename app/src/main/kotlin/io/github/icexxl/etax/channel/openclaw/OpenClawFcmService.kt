@@ -58,9 +58,14 @@ class OpenClawFcmService : FirebaseMessagingService() {
             data["agentId"].orEmpty().ifBlank { "OpenClaw" }
         }
         runCatching {
-            val posted = EtaXHost.createOpenClawNotifier(applicationContext).notify(sessionKey, agentName, body)
+            val posted = EtaXHost.publishOpenClawReplyToLiveUpdate(
+                context = applicationContext,
+                sessionKey = sessionKey,
+                agentName = agentName,
+                body = body,
+            )
             if (!posted) {
-                AndroidAgentLogger.warn("openclaw.fcm: notification skipped or failed session=$sessionKey")
+                AndroidAgentLogger.warn("openclaw.fcm: live update alert skipped or failed session=$sessionKey")
             }
         }.onFailure { error ->
             AndroidAgentLogger.warn("openclaw.fcm: notify failed: ${error.javaClass.simpleName}: ${error.message}")
