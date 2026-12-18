@@ -254,5 +254,63 @@ class AgentOverlayVisibilityPolicyTest {
                 hasPendingConfirmation = true,
             ),
         )
+        assertTrue(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = false,
+                supportsLiveUpdate = true,
+                virtualDisplayPreparing = true,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = false,
+                supportsLiveUpdate = false,
+                virtualDisplayPreparing = true,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldRouteVirtualDisplayToLiveUpdate(
+                virtualDisplayActive = false,
+                supportsLiveUpdate = true,
+                hasPendingConfirmation = true,
+                virtualDisplayPreparing = true,
+            ),
+        )
+    }
+
+    @Test
+    fun preparingVirtualDisplaySuppressesAmbientOverlayOnlyWhilePendingAndUnexpanded() {
+        assertTrue(
+            AgentOverlayVisibilityPolicy.shouldSuppressOverlayWhilePreparingVirtualDisplay(
+                virtualDisplayPreparing = true,
+                virtualDisplayActive = false,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldSuppressOverlayWhilePreparingVirtualDisplay(
+                virtualDisplayPreparing = false,
+                virtualDisplayActive = false,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldSuppressOverlayWhilePreparingVirtualDisplay(
+                virtualDisplayPreparing = true,
+                virtualDisplayActive = true,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldSuppressOverlayWhilePreparingVirtualDisplay(
+                virtualDisplayPreparing = true,
+                virtualDisplayActive = false,
+                stageExpanded = true,
+            ),
+        )
+        assertFalse(
+            AgentOverlayVisibilityPolicy.shouldSuppressOverlayWhilePreparingVirtualDisplay(
+                virtualDisplayPreparing = true,
+                virtualDisplayActive = false,
+                hasPendingConfirmation = true,
+            ),
+        )
     }
 }

@@ -121,6 +121,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".agent.runtime.VirtualDisplayStageBridgeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EtaVoiceAssistBridge" />
+
         <service
             android:name=".agent.voice.EtaVoiceInteractionService"
             android:exported="true"

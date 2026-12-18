@@ -7,6 +7,7 @@
         <item quantity="other">%1$d tasks are running. Return to EtaX to check progress.</item>
     </plurals>
     <string name="execution_action_virtual_screen">Preview</string>
+    <string name="execution_action_open_chat">Chat</string>
     <string name="execution_virtual_screen_label">Virtual screen</string>
     <string name="execution_chip_completed">Done</string>
     <string name="execution_chip_failed">Failed</string>

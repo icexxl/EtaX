@@ -168,6 +168,35 @@ class GuiControlCoordinatorTest {
         }
     }
 
+    @Test
+    fun onBeforePublishAcquireRunsOnlyUponActualOwnershipBeforeStateChanges() {
+        val coordinator = GuiControlCoordinator()
+        val a = coordinator.openRun("a", AgentRunController())
+        val bQueued = CountDownLatch(1)
+        val b = coordinator.openRun("b", AgentRunController()) { if (it == GuiControlStatus.Waiting) bQueued.countDown() }
+        val pool = Executors.newSingleThreadExecutor()
+        val hookStates = Collections.synchronizedList(mutableListOf<String?>())
+        try {
+            a.withAction { }
+            val bFuture = pool.submit {
+                b.withAction(
+                    onBeforePublishAcquire = { hookStates += coordinator.state.value.ownerRunId },
+                ) {
+                    assertEquals("b", coordinator.state.value.ownerRunId)
+                }
+            }
+            await(bQueued)
+            assertTrue(hookStates.isEmpty())
+            a.release()
+            bFuture.get(2, TimeUnit.SECONDS)
+            assertEquals(listOf<String?>(null), hookStates)
+        } finally {
+            a.close()
+            b.close()
+            pool.shutdownNow()
+        }
+    }
+
     private fun await(latch: CountDownLatch) {
         assertTrue("并发步骤未到达", latch.await(2, TimeUnit.SECONDS))
     }

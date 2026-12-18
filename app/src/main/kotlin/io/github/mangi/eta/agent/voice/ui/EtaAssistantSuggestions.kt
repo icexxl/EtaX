@@ -12,12 +12,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -38,10 +38,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 
-private val assistantSuggestionResIds = listOf(
-    R.string.voice_i18n_suggestion_summarize_screen,
-    R.string.voice_i18n_suggestion_explain_page,
-    R.string.voice_i18n_suggestion_extract_key_info,
+private data class AssistantSuggestionSpec(
+    val resId: Int,
+    val glyph: AssistantGlyphKind,
+)
+
+private val assistantSuggestions = listOf(
+    AssistantSuggestionSpec(
+        resId = R.string.voice_i18n_suggestion_summarize_screen,
+        glyph = AssistantGlyphKind.Summary,
+    ),
+    AssistantSuggestionSpec(
+        resId = R.string.voice_i18n_suggestion_explain_page,
+        glyph = AssistantGlyphKind.Explain,
+    ),
+    AssistantSuggestionSpec(
+        resId = R.string.voice_i18n_suggestion_extract_key_info,
+        glyph = AssistantGlyphKind.Extract,
+    ),
 )
 
 private val suggestionEnterEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
@@ -71,8 +85,9 @@ internal fun EtaAssistantSuggestions(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(modifier = Modifier.width(10.dp))
-            assistantSuggestionResIds.forEachIndexed { index, resId ->
+            Spacer(modifier = Modifier.width(14.dp))
+            assistantSuggestions.forEachIndexed { index, spec ->
+                val resId = spec.resId
                 val suggestion = stringResource(resId)
                 val progress = remember(resId) { Animatable(0f) }
                 val opacity = remember(resId) { Animatable(0f) }
@@ -101,9 +116,9 @@ internal fun EtaAssistantSuggestions(
                         }
                     }
                 }
-                Box(
+                Row(
                     modifier = Modifier
-                        .height(36.dp)
+                        .height(38.dp)
                         .graphicsLayer {
                             val p = progress.value
                             alpha = opacity.value
@@ -128,12 +143,18 @@ internal fun EtaAssistantSuggestions(
                             enabled = visible,
                             role = Role.Button,
                         ) { onSuggestionClick(suggestion) }
-                        .padding(horizontal = 15.dp),
-                    contentAlignment = Alignment.Center,
+                        .padding(start = 12.dp, end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    AssistantActionGlyph(
+                        kind = spec.glyph,
+                        tint = colors.geminiIconTint,
+                        modifier = Modifier.size(15.dp),
+                    )
                     Text(
                         text = suggestion,
-                        color = colors.inputPrimary.copy(alpha = 0.88f),
+                        color = colors.inputPrimary.copy(alpha = 0.92f),
                         fontSize = 13.5.sp,
                         lineHeight = 18.sp,
                         fontWeight = FontWeight.Medium,
@@ -142,7 +163,7 @@ internal fun EtaAssistantSuggestions(
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(14.dp))
         }
     }
 }

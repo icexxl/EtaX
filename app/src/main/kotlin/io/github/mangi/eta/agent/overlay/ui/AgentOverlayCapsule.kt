@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -85,6 +87,7 @@ import io.github.mangi.eta.agent.overlay.PendingConfirmationUi
 import io.github.mangi.eta.agent.overlay.OverlayAnchor
 import io.github.mangi.eta.agent.overlay.OverlayDockEdge
 import io.github.mangi.eta.agent.overlay.OverlayRect
+import io.github.mangi.eta.agent.overlay.OverlayViewport
 import io.github.mangi.eta.agent.overlay.localizedText
 import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplaySnapshot
 import kotlin.math.roundToInt
@@ -136,6 +139,7 @@ internal fun AgentOverlayCapsule(
     onFullscreenVirtualDisplay: () -> Unit = {},
     onTapVirtualCanvas: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
     onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _ -> },
+    routedToLiveUpdate: Boolean = false,
 ) {
     if (virtualDisplay.materializingToMain) return
 
@@ -185,18 +189,35 @@ internal fun AgentOverlayCapsule(
         label = "capsule_clearance",
     )
 
+    var visualExpanded by remember(routedToLiveUpdate) {
+        mutableStateOf(if (routedToLiveUpdate) false else expanded)
+    }
+    LaunchedEffect(expanded, routedToLiveUpdate) {
+        visualExpanded = expanded
+    }
+
     val expandProgress by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 420f,
-            visibilityThreshold = 0.002f,
-        ),
+        targetValue = if (visualExpanded) 1f else 0f,
+        animationSpec = if (routedToLiveUpdate && !visualExpanded) {
+            tween(durationMillis = 200, easing = CubicBezierEasing(0.32f, 0f, 0.2f, 1f))
+        } else {
+            spring(
+                dampingRatio = 0.88f,
+                stiffness = 440f,
+                visibilityThreshold = 0.002f,
+            )
+        },
         label = "overlay_stage_expand",
         finishedListener = {
             if (!expanded) onCollapsedSettled()
         },
     )
+
+    LaunchedEffect(expanded, visualExpanded, expandProgress) {
+        if (!expanded && !visualExpanded && expandProgress <= 0.002f) {
+            onCollapsedSettled()
+        }
+    }
 
     val pressScale by animateFloatAsState(
         targetValue = if (spatialState.isPressed && !expanded) 0.95f else 1f,
@@ -270,6 +291,7 @@ internal fun AgentOverlayCapsule(
             expanded = expanded,
             expandProgressProvider = { expandProgress },
             stageTargetWidthPx = stageTargetWidthPx,
+            routedToLiveUpdate = routedToLiveUpdate,
             vesselModifier = Modifier
                 .semantics { contentDescription = accessibilityLabel }
                 .graphicsLayer {
@@ -280,9 +302,16 @@ internal fun AgentOverlayCapsule(
                     val combinedScale = pressScale * yieldShrink * entryScale
                     scaleX = combinedScale
                     scaleY = combinedScale
-                    alpha = entrance * (1f - clearance)
+                    val liveUpdateAlpha = if (routedToLiveUpdate) {
+                        val denom = if (visualExpanded) 0.35f else 0.72f
+                        (exp / denom).coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                    alpha = entrance * (1f - clearance) * liveUpdateAlpha
                     // 贴边耳标态按贴靠边缘做缩放锚点，避免按压反馈把耳标拉开屏幕边缘露出缝隙。
                     transformOrigin = when {
+                        routedToLiveUpdate -> TransformOrigin(0.5f, 0f)
                         peek > 0.5f && spatialState.activeEdge == OverlayDockEdge.LEFT -> TransformOrigin(0f, 0.5f)
                         peek > 0.5f && spatialState.activeEdge == OverlayDockEdge.RIGHT -> TransformOrigin(1f, 0.5f)
                         spatialState.anchor is OverlayAnchor.TopCenter && exp < 0.1f -> TransformOrigin(0.5f, 0f)
@@ -398,6 +427,7 @@ internal fun AgentOverlayCapsule(
                         onFullscreenVirtualDisplay = onFullscreenVirtualDisplay,
                         onTapVirtualCanvas = onTapVirtualCanvas,
                         onSwipeVirtualCanvas = onSwipeVirtualCanvas,
+                        routedToLiveUpdate = routedToLiveUpdate,
                     )
                 }
             } else {
@@ -419,6 +449,7 @@ private fun SpatialVesselPositioner(
     expanded: Boolean,
     expandProgressProvider: () -> Float,
     stageTargetWidthPx: Int,
+    routedToLiveUpdate: Boolean = false,
     vesselModifier: Modifier,
     virtualDisplayActive: Boolean,
     capsuleContent: @Composable () -> Unit,
@@ -443,7 +474,7 @@ private fun SpatialVesselPositioner(
             ) { measurables, _ ->
                 val vp = spatialState.viewport
                 val metrics = spatialState.metrics
-                val collapsedRect = spatialState.collapsedRect
+                val originRect = resolveCollapsedOriginRect(vp, spatialState.collapsedRect, routedToLiveUpdate)
                 val expRaw = expandProgressProvider()
                 val exp = expRaw.coerceIn(0f, 1f)
                 val miniP = spatialState.miniProgress.coerceIn(0f, 1f)
@@ -465,15 +496,15 @@ private fun SpatialVesselPositioner(
                         stageWidthPx = stagePlaceable.width.toFloat(),
                         stageHeightPx = stagePlaceable.height.toFloat(),
                     )
-                    OverlayRect.lerp(collapsedRect, targetStageRect, expRaw)
+                    OverlayRect.lerp(originRect, targetStageRect, expRaw)
                 } else {
-                    collapsedRect
+                    originRect
                 }
 
                 val vesselW = liveRect.width.roundToInt().coerceAtLeast(1)
                 val vesselH = liveRect.height.roundToInt().coerceAtLeast(1)
 
-                val coverVisibility = (1f - exp * 1.65f).coerceIn(0f, 1f)
+                val coverVisibility = if (routedToLiveUpdate) 0f else (1f - exp * 1.65f).coerceIn(0f, 1f)
                 val capsuleAlpha = ((1f - miniP * 1.45f) * (1f - peekP * 2f) * coverVisibility).coerceIn(0f, 1f)
                 val miniAlpha = (((miniP - 0.12f) / 0.88f) * (1f - peekP * 1.35f) * coverVisibility).coerceIn(0f, 1f)
                 val peekAlpha = (((peekP - 0.18f) / 0.82f) * coverVisibility).coerceIn(0f, 1f)
@@ -516,15 +547,19 @@ private fun SpatialVesselPositioner(
                         alpha = peekAlpha
                     }
                     if (stagePlaceable != null) {
-                        val stageAlpha = ((exp - 0.08f) / 0.72f).coerceIn(0f, 1f)
+                        val stageAlpha = if (routedToLiveUpdate) {
+                            ((exp - 0.15f) / 0.75f).coerceIn(0f, 1f)
+                        } else {
+                            ((exp - 0.08f) / 0.72f).coerceIn(0f, 1f)
+                        }
                         if (stageAlpha > 0.005f) {
                             val sw = stagePlaceable.width.toFloat().coerceAtLeast(1f)
                             val sh = stagePlaceable.height.toFloat().coerceAtLeast(1f)
-                            val minRatio = minOf(collapsedRect.width / sw, collapsedRect.height / sh)
+                            val minRatio = minOf(originRect.width / sw, originRect.height / sh)
                                 .coerceIn(0.42f, 1f)
                             val uniformScale = lerp(minRatio, 1f, exp)
                             val offsetX = ((vesselW - sw) * 0.5f).roundToInt()
-                            val fromTop = spatialState.stageOriginAnchor is OverlayAnchor.TopCenter
+                            val fromTop = routedToLiveUpdate || spatialState.stageOriginAnchor is OverlayAnchor.TopCenter
                             val offsetY = if (fromTop) 0 else ((vesselH - sh) * 0.5f).roundToInt()
                             stagePlaceable.placeWithLayer(offsetX, offsetY) {
                                 this.alpha = stageAlpha
@@ -551,7 +586,7 @@ private fun SpatialVesselPositioner(
 
         val vp = spatialState.viewport
         val metrics = spatialState.metrics
-        val collapsedRect = spatialState.collapsedRect
+        val originRect = resolveCollapsedOriginRect(vp, spatialState.collapsedRect, routedToLiveUpdate)
         val expRaw = expandProgressProvider()
         val exp = expRaw.coerceIn(0f, 1f)
 
@@ -564,15 +599,32 @@ private fun SpatialVesselPositioner(
                 stageWidthPx = stageSize.width,
                 stageHeightPx = stageSize.height,
             )
-            OverlayRect.lerp(collapsedRect, targetStageRect, expRaw)
+            OverlayRect.lerp(originRect, targetStageRect, expRaw)
         } else {
-            collapsedRect
+            originRect
         }
 
         layout(winW, winH) {
             vesselPlaceable.placeWithLayer(liveRect.left.roundToInt(), liveRect.top.roundToInt())
         }
     }
+}
+
+private fun MeasureScope.resolveCollapsedOriginRect(
+    vp: OverlayViewport,
+    collapsedRect: OverlayRect,
+    routedToLiveUpdate: Boolean,
+): OverlayRect {
+    if (!routedToLiveUpdate) return collapsedRect
+    val pillW = 112.dp.toPx().coerceAtMost(vp.widthPx.toFloat())
+    val pillH = 30.dp.toPx()
+    val pillTop = ((vp.safeTopPx - pillH) * 0.5f).coerceAtLeast(4.dp.toPx())
+    return OverlayRect(
+        left = (vp.widthPx - pillW) * 0.5f,
+        top = pillTop,
+        width = pillW,
+        height = pillH,
+    )
 }
 
 @Composable
@@ -631,17 +683,48 @@ private fun ExpandedStagePanel(
     onFullscreenVirtualDisplay: () -> Unit,
     onTapVirtualCanvas: (Float, Float, Boolean) -> Unit,
     onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit,
+    routedToLiveUpdate: Boolean = false,
 ) {
+    val swipeCollapseThresholdPx = with(LocalDensity.current) { 32.dp.toPx() }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .pointerInput(onHeaderClick, swipeCollapseThresholdPx) {
+                    var dragUpPx = 0f
+                    var triggered = false
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            dragUpPx = 0f
+                            triggered = false
+                        },
+                        onDragEnd = {
+                            dragUpPx = 0f
+                            triggered = false
+                        },
+                        onDragCancel = {
+                            dragUpPx = 0f
+                            triggered = false
+                        },
+                    ) { change, dragAmount ->
+                        if (dragAmount < 0f) {
+                            dragUpPx += -dragAmount
+                        } else {
+                            dragUpPx = (dragUpPx - dragAmount).coerceAtLeast(0f)
+                        }
+                        if (!triggered && dragUpPx > swipeCollapseThresholdPx) {
+                            triggered = true
+                            change.consume()
+                            onHeaderClick()
+                        }
+                    }
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onHeaderClick,
                 )
-                .padding(start = 14.dp, end = 16.dp, top = 11.dp, bottom = 9.5.dp),
+                .padding(start = 14.dp, end = 12.dp, top = 11.dp, bottom = 9.5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OverlayPhaseIndicator(phase = state.phase, accent = accent)
@@ -649,6 +732,34 @@ private fun ExpandedStagePanel(
             Column(modifier = Modifier.weight(1f)) {
                 StatusTextHeadline(statusText = statusText)
                 ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onHeaderClick,
+                    )
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandLess),
+                    contentDescription = stringResource(R.string.overlay_collapse_stage),
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = stringResource(R.string.overlay_collapse_stage),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
             }
         }
 
@@ -709,20 +820,22 @@ private fun ExpandedStagePanel(
                             onClick = onResume,
                         )
                     }
-                    if (isDockedAtSide) {
+                    if (!routedToLiveUpdate) {
+                        if (isDockedAtSide) {
+                            CapsuleAction(
+                                icon = MiuixIcons.Symbol.ExpandLess,
+                                label = stringResource(R.string.overlay_restore_top_capsule),
+                                tint = MiuixTheme.colorScheme.onSurface,
+                                onClick = onRestoreTopCapsule,
+                            )
+                        }
                         CapsuleAction(
-                            icon = MiuixIcons.Symbol.ExpandLess,
-                            label = stringResource(R.string.overlay_restore_top_capsule),
+                            icon = MiuixIcons.Symbol.Compress,
+                            label = stringResource(R.string.overlay_tuck_edge),
                             tint = MiuixTheme.colorScheme.onSurface,
-                            onClick = onRestoreTopCapsule,
+                            onClick = onTuckToEdge,
                         )
                     }
-                    CapsuleAction(
-                        icon = MiuixIcons.Symbol.Compress,
-                        label = stringResource(R.string.overlay_tuck_edge),
-                        tint = MiuixTheme.colorScheme.onSurface,
-                        onClick = onTuckToEdge,
-                    )
                     CapsuleAction(
                         icon = MiuixIcons.Symbol.Close1,
                         label = stringResource(R.string.action_stop),

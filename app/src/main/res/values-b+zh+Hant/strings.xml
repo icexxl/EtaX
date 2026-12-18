@@ -314,6 +314,7 @@
   <string name="overlay_peek_restore">%1$s，點擊呼出浮窗</string>
   <string name="overlay_tuck_edge">貼邊收起</string>
   <string name="overlay_restore_top_capsule">恢復頂部膠囊</string>
+  <string name="overlay_collapse_stage">收起</string>
   <string name="overlay_supplement_hint">補充指令，EtaX 會繼續目前任務</string>
   <string name="overlay_send">傳送</string>
   <string name="overlay_stopping">停止中</string>
@@ -725,8 +726,10 @@
   <string name="page_unauthorized_86bddc">未授權</string>
   <string name="page_use_standard_chat_completions_ee4b1a">使用 Chat Completions API</string>
   <string name="page_using_typed_items_with_semantic_streaming_events_f9c906">使用 Responses API、typed Items 與語意化串流事件</string>
-  <string name="voice_input_hint">傳訊息給 EtaX…</string>
+  <string name="voice_input_hint">問 EtaX</string>
   <string name="voice_send">傳送</string>
+  <string name="voice_open_full_app">展開完整對話</string>
+  <string name="voice_close_overlay">關閉浮窗</string>
   <string name="voice_handoff_pull">繼續上拉進入 EtaX</string>
   <string name="voice_handoff_release">放開進入 EtaX</string>
   <string name="tool_ui_agent_browser_a66bd5">Agent 瀏覽器</string>

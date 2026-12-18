@@ -376,6 +376,23 @@ class EtaVoicePanelTouchTest {
             panel.assertTopCornerShadowNoRectangularCut()
         }
 
+    @Test
+    fun geminiHeaderButtonsOpenConversationAndCloseOverlay() = withPanel { panel ->
+        panel.showReply(processing = true)
+        assertFalse(panel.hasActionDescription(R.string.voice_open_full_app))
+        assertTrue(panel.hasActionDescription(R.string.voice_close_overlay))
+
+        panel.state.value = panel.state.value.copy(phase = EtaVoicePhase.READY)
+        panel.advance(20)
+        assertTrue(panel.hasActionDescription(R.string.voice_open_full_app))
+
+        panel.clickActionDescription(R.string.voice_open_full_app)
+        assertEquals(1, panel.opened)
+
+        panel.clickActionDescription(R.string.voice_close_overlay)
+        assertEquals(1, panel.closed)
+    }
+
     private fun withPanel(
         recognitionEnabled: Boolean = true,
         initialFrames: Int = 180,

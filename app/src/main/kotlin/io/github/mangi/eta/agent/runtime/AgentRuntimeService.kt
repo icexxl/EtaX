@@ -1115,14 +1115,16 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     private fun openVirtualDisplayStage() {
-        if (destroyed || !overlayHost.virtualDisplayActive) return
+        if (destroyed) return
+        overlayHost.updateVirtualDisplay(VirtualDisplayController.snapshots.value)
+        if (!overlayHost.virtualDisplayActive) return
         val run = displayedRun ?: guiControl.state.value.ownerRunId?.let(runs::get) ?: return
         if (displayedRun !== run) {
             bindDisplayedRun(run)
         }
         overlayHost.overlayState = run.overlayState
         ensureOverlayVisible()
-        overlayHost.expandVirtualDisplayStage()
+        overlayHost.expandVirtualDisplayStage(fromTopIsland = true)
         publishExecutionState()
     }
 
@@ -1132,20 +1134,31 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             supportsLiveUpdate = AgentExecutionService.supportsLiveUpdate(),
             stageExpanded = overlayHost.isCapsuleExpanded,
             hasPendingConfirmation = run?.overlayState?.pendingConfirmation != null,
+            virtualDisplayPreparing = overlayHost.virtualDisplayPreparing,
         )
+
+    private fun shouldSuppressActiveAmbientOverlay(run: RuntimeRunRegistry.Run?): Boolean {
+        val hasPendingConfirmation = run?.overlayState?.pendingConfirmation != null
+        return AgentOverlayVisibilityPolicy.shouldSuppressOverlayWhilePreparingVirtualDisplay(
+            virtualDisplayPreparing = overlayHost.virtualDisplayPreparing,
+            virtualDisplayActive = overlayHost.virtualDisplayActive,
+            stageExpanded = overlayHost.isCapsuleExpanded,
+            hasPendingConfirmation = hasPendingConfirmation,
+        ) || shouldRouteVirtualDisplayToIsland(run) ||
+            AgentOverlayVisibilityPolicy.shouldSuppressOverlayInEtaUi(
+                handoffSource = run?.request?.handoff?.source,
+                etaUiInForeground = MainActivity.isInForeground,
+                virtualDisplayActive = overlayHost.virtualDisplayActive,
+            )
+    }
 
     private fun ensureOverlayVisible() {
         overlayHost.showAmbient()
     }
 
     private fun syncActiveRunOverlayVisibility(run: RuntimeRunRegistry.Run?) {
-        if (shouldRouteVirtualDisplayToIsland(run) ||
-            AgentOverlayVisibilityPolicy.shouldSuppressOverlayInEtaUi(
-                handoffSource = run?.request?.handoff?.source,
-                etaUiInForeground = MainActivity.isInForeground,
-                virtualDisplayActive = overlayHost.virtualDisplayActive,
-            )
-        ) {
+        overlayHost.updateVirtualDisplay(VirtualDisplayController.snapshots.value)
+        if (shouldSuppressActiveAmbientOverlay(run)) {
             removeAmbientWindows()
         } else {
             ensureOverlayVisible()
@@ -1155,6 +1168,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun handleEtaUiVisibilityChanged() {
         if (destroyed) return
         val run = displayedRun ?: return
+        overlayHost.updateVirtualDisplay(VirtualDisplayController.snapshots.value)
         val suppressInEtaUi = AgentOverlayVisibilityPolicy.shouldSuppressOverlayInEtaUi(
             handoffSource = run.request.handoff?.source,
             etaUiInForeground = MainActivity.isInForeground,
@@ -1164,7 +1178,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             if (suppressInEtaUi) dismissResult(run)
             return
         }
-        val suppress = shouldRouteVirtualDisplayToIsland(run) || suppressInEtaUi
+        val suppress = shouldSuppressActiveAmbientOverlay(run)
         val guiState = guiControl.state.value
         val activeGuiRun = guiState.userPaused || (guiState.ownerRunId == run.runId && !run.session.isTerminal)
         if (!activeGuiRun) return
@@ -1190,6 +1204,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun applyGuiControlState(guiState: GuiControlCoordinator.State) {
         if (destroyed) return
+        overlayHost.updateVirtualDisplay(VirtualDisplayController.snapshots.value)
         val owner = guiState.ownerRunId?.let(runs::get)
         if (owner != null) {
             owner.hasUsedGuiOverlay = true

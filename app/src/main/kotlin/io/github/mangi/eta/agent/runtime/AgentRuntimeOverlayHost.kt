@@ -189,6 +189,9 @@ internal class AgentRuntimeOverlayHost(
     val virtualDisplayActive: Boolean
         get() = virtualDisplayState.value.active
 
+    val virtualDisplayPreparing: Boolean
+        get() = virtualDisplayState.value.preparing
+
     val virtualDisplayAppName: String
         get() = virtualDisplayState.value.appName
 
@@ -233,6 +236,7 @@ internal class AgentRuntimeOverlayHost(
 
     fun updateVirtualDisplay(snapshot: VirtualDisplaySnapshot): Boolean {
         val wasActive = virtualDisplayState.value.active
+        val wasPreparing = virtualDisplayState.value.preparing
         val previousAppName = virtualDisplayState.value.appName
         virtualDisplayState.value = snapshot
         if (wasActive != snapshot.active) {
@@ -268,7 +272,7 @@ internal class AgentRuntimeOverlayHost(
             }
             return true
         }
-        return snapshot.active && previousAppName != snapshot.appName
+        return wasPreparing != snapshot.preparing || (snapshot.active && previousAppName != snapshot.appName)
     }
 
     fun resetExpansion() {
@@ -346,6 +350,7 @@ internal class AgentRuntimeOverlayHost(
                     onSwipeVirtualCanvas = { sx, sy, ex, ey, durationMs ->
                         VirtualDisplayController.dispatchUserSwipeOnCanvas(sx, sy, ex, ey, durationMs)
                     },
+                    routedToLiveUpdate = virtualDisplayState.value.active && AgentExecutionService.supportsLiveUpdate(),
                 )
             }
         }
@@ -419,8 +424,10 @@ internal class AgentRuntimeOverlayHost(
         capsuleSupplementFocusable.value = focusable
         val stage = capsuleView
         if (focusable && stage != null) {
-            registerCapsuleBack(stage)
-        } else {
+            if (capsuleBack == null) {
+                registerCapsuleBack(stage)
+            }
+        } else if (!capsuleExpanded.value) {
             unregisterCapsuleBack()
         }
         syncOverlayWindowFlagsAndProxy()
@@ -468,31 +475,42 @@ internal class AgentRuntimeOverlayHost(
         expandCapsule()
     }
 
-    fun expandVirtualDisplayStage() {
-        expandCapsule()
+    fun expandVirtualDisplayStage(fromTopIsland: Boolean = false) {
+        expandCapsule(forceTopCenterOrigin = fromTopIsland)
     }
 
-    private fun expandCapsule() {
+    private fun expandCapsule(forceTopCenterOrigin: Boolean = false) {
         if (capsuleExpanded.value) return
         cancelAutoSidePark()
         gestureEngine.cancelActiveMotion()
         isCollapsingStage = false
-        val current = spatialState.anchor
-        if (current is OverlayAnchor.EdgePeek) {
-            val restored = OverlayAnchor.SideMini(current.edge, current.verticalFraction)
-            spatialState.stageOriginAnchor = restored
-            spatialState.snapToAnchor(restored, virtualDisplayState.value.active)
+        if (forceTopCenterOrigin) {
+            spatialState.stageOriginAnchor = OverlayAnchor.TopCenter
+            spatialState.snapToAnchor(OverlayAnchor.TopCenter, virtualDisplayState.value.active)
         } else {
-            spatialState.stageOriginAnchor = current
-            spatialState.snapToAnchor(current, virtualDisplayState.value.active)
+            val current = spatialState.anchor
+            if (current is OverlayAnchor.EdgePeek) {
+                val restored = OverlayAnchor.SideMini(current.edge, current.verticalFraction)
+                spatialState.stageOriginAnchor = restored
+                spatialState.snapToAnchor(restored, virtualDisplayState.value.active)
+            } else {
+                spatialState.stageOriginAnchor = current
+                spatialState.snapToAnchor(current, virtualDisplayState.value.active)
+            }
         }
         VirtualDisplayController.setStageExpanded(virtualDisplayState.value.active)
         capsuleExpanded.value = true
         syncOverlayWindowFlagsAndProxy()
+        capsuleView?.let { stage ->
+            if (!registerCapsuleBack(stage)) {
+                stage.post { if (capsuleExpanded.value) registerCapsuleBack(stage) }
+            }
+        }
     }
 
     private fun collapseCapsule() {
         if (!capsuleExpanded.value) return
+        unregisterCapsuleBack()
         isCollapsingStage = true
         if (capsuleSupplementFocusable.value) {
             setCapsuleInputMode(focusable = false)
@@ -539,7 +557,7 @@ internal class AgentRuntimeOverlayHost(
     }
 
     private fun onCapsuleCollapsedSettled() {
-        if (!capsuleExpanded.value) {
+        if (!capsuleExpanded.value && isCollapsingStage) {
             isCollapsingStage = false
             VirtualDisplayController.setStageExpanded(false)
             syncOverlayWindowFlagsAndProxy()
@@ -641,7 +659,7 @@ internal class AgentRuntimeOverlayHost(
         val stageLp = stageParams
         if (stage != null && stageLp != null) {
             val stageTouchable = capsuleExpanded.value && !capsuleYielded.value
-            val stageFocusable = stageTouchable && capsuleSupplementFocusable.value
+            val stageFocusable = stageTouchable
             var nextStageFlags = BASE_FULLSCREEN_STAGE_FLAGS
             if (!stageFocusable) {
                 nextStageFlags = nextStageFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -748,12 +766,13 @@ internal class AgentRuntimeOverlayHost(
         }
     }
 
-    private fun registerCapsuleBack(view: View) {
+    private fun registerCapsuleBack(view: View): Boolean {
         unregisterCapsuleBack()
-        val dispatcher = view.findOnBackInvokedDispatcher() ?: return
+        val dispatcher = view.findOnBackInvokedDispatcher() ?: return false
         val callback = OnBackInvokedCallback { collapseCapsule() }
         dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
         capsuleBack = dispatcher to callback
+        return true
     }
 
     private fun unregisterCapsuleBack() {

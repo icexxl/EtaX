@@ -6,6 +6,7 @@
         <item quantity="other">%1$d 項任務正在執行，可返回 EtaX 查看進度</item>
     </plurals>
     <string name="execution_action_virtual_screen">查看畫面</string>
+    <string name="execution_action_open_chat">開啟對話</string>
     <string name="execution_virtual_screen_label">虛擬螢幕</string>
     <string name="execution_chip_completed">已完成</string>
     <string name="execution_chip_failed">已失敗</string>

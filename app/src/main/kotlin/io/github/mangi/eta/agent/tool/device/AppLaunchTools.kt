@@ -46,7 +46,7 @@ internal class AppLaunchTools(
             .toString()
     }
 
-    fun launchApp(args: JSONObject): String {
+    fun launchApp(args: JSONObject, onMainDisplayLaunch: () -> Unit = {}): String {
         val packageName = args.optString("package_name").trim().ifBlank { null }
         val appName = args.optString("app_name").trim().ifBlank { null }
         val requestedDisplay = CanvasRoutingPolicy.RequestedDisplay.parse(
@@ -118,6 +118,7 @@ internal class AppLaunchTools(
             launchedVirtualId
         } else {
             checkCancellation()
+            onMainDisplayLaunch()
             setActiveDisplayId(Display.DEFAULT_DISPLAY)
             context.startActivity(launchIntent)
             Display.DEFAULT_DISPLAY
@@ -207,7 +208,7 @@ internal class AppLaunchTools(
             .toString()
     }
 
-    fun openUri(args: JSONObject): String {
+    fun openUri(args: JSONObject, onMainDisplayLaunch: () -> Unit = {}): String {
         val uriText = args.optString("uri").trim()
         if (uriText.isBlank()) {
             return errorResult("INVALID_ARGUMENT", "uri 不能为空")
@@ -253,6 +254,7 @@ internal class AppLaunchTools(
             virtualId
         } else {
             checkCancellation()
+            onMainDisplayLaunch()
             setActiveDisplayId(Display.DEFAULT_DISPLAY)
             context.startActivity(intent)
             Display.DEFAULT_DISPLAY

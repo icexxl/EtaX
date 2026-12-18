@@ -283,6 +283,7 @@
   <string name="overlay_peek_restore">%1$s. Tap to restore floating window</string>
   <string name="overlay_tuck_edge">Dock to edge</string>
   <string name="overlay_restore_top_capsule">Restore top capsule</string>
+  <string name="overlay_collapse_stage">Hide</string>
   <string name="overlay_supplement_hint">Add instructions; EtaX continues the current task</string>
   <string name="overlay_send">Send</string>
   <string name="overlay_stopping">Stopping</string>
@@ -334,8 +335,10 @@
   <string name="tool_status_unknown">Result unknown</string>
   <string name="voice_listening">Listening...</string>
   <string name="voice_tap_to_speak">Tap to speak</string>
-  <string name="voice_input_hint">Message EtaX…</string>
+  <string name="voice_input_hint">Ask EtaX</string>
   <string name="voice_send">Send</string>
+  <string name="voice_open_full_app">Open full app</string>
+  <string name="voice_close_overlay">Close assistant</string>
   <string name="voice_handoff_pull">Pull up to open EtaX</string>
   <string name="voice_handoff_release">Release to open EtaX</string>
   <string name="ui_core_memory_user_name_long_term_preferences_aa6ff9"># core memory

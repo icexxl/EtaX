@@ -88,6 +88,7 @@ internal fun AssistantComposer(
     speech: EtaSpeechState,
     speechLevel: () -> Float,
     recognitionEnabled: Boolean,
+    floating: Boolean,
     inputFocusRequestKey: Int,
     onInputFocus: () -> Unit,
     onMicrophone: (holdToTalk: Boolean) -> Unit,
@@ -126,6 +127,7 @@ internal fun AssistantComposer(
                 AssistantVoiceEntry(
                     speech = speech,
                     speechLevel = speechLevel,
+                    floating = floating,
                     input = input,
                     colors = colors,
                     onKeyboard = onKeyboard,
@@ -138,6 +140,7 @@ internal fun AssistantComposer(
                     speech = speech,
                     speechLevel = speechLevel,
                     recognitionEnabled = recognitionEnabled,
+                    floating = floating,
                     inputFocusRequestKey = inputFocusRequestKey,
                     onInputFocus = onInputFocus,
                     keyboardVisible = keyboardVisible,
@@ -162,6 +165,7 @@ private fun AssistantInputBar(
     speech: EtaSpeechState,
     speechLevel: () -> Float,
     recognitionEnabled: Boolean,
+    floating: Boolean,
     inputFocusRequestKey: Int,
     onInputFocus: () -> Unit,
     keyboardVisible: Boolean,
@@ -198,14 +202,24 @@ private fun AssistantInputBar(
     var textFocused by remember { mutableStateOf(false) }
     val inputHighlighted = textFocused || keyboardVisible || speech.holdToTalk
     val inputBackground by animateColorAsState(
-        targetValue = if (inputHighlighted) colors.focusedInput else colors.input,
+        targetValue = when {
+            !floating -> colors.sheetInput
+            inputHighlighted -> colors.focusedInput
+            else -> colors.input
+        },
         animationSpec = tween(190, easing = LinearOutSlowInEasing),
         label = "assistant_input_background",
     )
-    val highlightProgress by animateFloatAsState(
-        targetValue = if (inputHighlighted) 1f else 0f,
+    val glowIntensity by animateFloatAsState(
+        targetValue = when {
+            speech.holdToTalk || state.phase == EtaVoicePhase.PROCESSING -> if (floating) 0.95f else 0.85f
+            floating && inputHighlighted -> 0.72f
+            floating -> 0.48f
+            inputHighlighted -> 0.50f
+            else -> 0f
+        },
         animationSpec = tween(210, easing = FastOutSlowInEasing),
-        label = "assistant_input_highlight",
+        label = "assistant_input_glow",
     )
     val contentColor = colors.inputPrimary
     val hintColor = if (speech.holdToTalk) colors.accent else colors.inputTertiary
@@ -244,9 +258,9 @@ private fun AssistantInputBar(
         targetValue = when {
             speech.holdToTalk || canSubmit -> colors.onAccent
             speech.active || state.phase == EtaVoicePhase.PROCESSING ->
-                if (colors.dark) Color(0xFF17191E) else Color.White
+                if (colors.dark) Color(0xFF13151A) else Color.White
             !trailingEnabled -> colors.inputTertiary.copy(alpha = 0.42f)
-            else -> colors.inputPrimary
+            else -> colors.geminiIconTint
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "assistant_trailing_tint",
@@ -254,30 +268,36 @@ private fun AssistantInputBar(
 
     Row(
         modifier = modifier
-            .heightIn(min = 50.dp)
-            .assistantCapsule(
+            .heightIn(min = 56.dp)
+            .geminiFloatingPill(
                 surfaceColor = inputBackground,
                 strokeColor = colors.chipStroke,
                 dark = colors.dark,
-                elevation = AssistantCapsuleElevation.Composer,
-                highlightProgress = highlightProgress,
-                highlightColor = colors.accent.copy(alpha = if (colors.dark) 0.44f else 0.30f),
-                interactive = true,
+                floating = floating,
+                glowIntensity = glowIntensity,
+                animated = speech.holdToTalk || state.phase == EtaVoicePhase.PROCESSING,
+                voiceLevel = speechLevel,
             )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = {},
             )
-            .padding(start = 18.dp, end = 6.dp),
+            .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        GeminiSparkleGlyph(
+            modifier = Modifier.size(21.dp),
+            animated = state.phase == EtaVoicePhase.PROCESSING || speech.holdToTalk,
+            level = speechLevel,
+        )
+        Spacer(Modifier.width(12.dp))
         BasicTextField(
             state = input,
             lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 8.dp, top = 9.dp, bottom = 9.dp)
+                .padding(end = 8.dp, top = 11.dp, bottom = 11.dp)
                 .onFocusChanged {
                     if (it.isFocused && !textFocused) onInputFocus()
                     textFocused = it.isFocused
@@ -359,7 +379,7 @@ private fun AssistantTrailingButton(
 
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(40.dp)
             .graphicsLayer {
                 val scale = press.scale.value * if (holdingSpeech) 1.06f else 1f
                 scaleX = scale
@@ -434,13 +454,15 @@ private fun AssistantTrailingButton(
 }
 
 /**
- * 语音聆听态采用“左侧自适应紧凑状态胶囊 + 右侧双独立圆形悬浮按钮”布局：
- * 空闲聆听时留出中部视野供底部多彩声波舒展，识别出实时文字时胶囊随内容自然向右生长。
+ * Pixel Gemini 一体化发光语音聆听胶囊：
+ * 左侧实时四色声波律动指示器（识别阶段切入旋转星环），中间流式展示语音转写，
+ * 右侧内置键盘切换与结束说话圆形按钮，全部收拢于同一枚呼吸流光胶囊内。
  */
 @Composable
 private fun AssistantVoiceEntry(
     speech: EtaSpeechState,
     speechLevel: () -> Float,
+    floating: Boolean,
     input: TextFieldState,
     colors: EtaVoicePanelColors,
     onKeyboard: () -> Unit,
@@ -473,117 +495,118 @@ private fun AssistantVoiceEntry(
     )
 
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .graphicsLayer {
+                val p = pillProgress.value
+                alpha = p
+                val s = 0.94f + 0.06f * p
+                scaleX = s
+                scaleY = s
+            }
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 0.92f, stiffness = 480f),
+            )
+            .geminiFloatingPill(
+                surfaceColor = if (floating) colors.input else colors.sheetInput,
+                strokeColor = colors.chipStroke,
+                dark = colors.dark,
+                floating = floating,
+                glowIntensity = 0.96f,
+                animated = true,
+                voiceLevel = speechLevel,
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        AssistantVoiceOrb(
+            phase = speech.phase,
+            level = speechLevel,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(end = 12.dp),
+                .padding(end = 8.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(
-                modifier = Modifier
-                    .heightIn(min = 44.dp)
-                    .graphicsLayer {
-                        val p = pillProgress.value
-                        alpha = p
-                        val s = 0.92f + 0.08f * p
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .animateContentSize(
-                        animationSpec = spring(dampingRatio = 0.92f, stiffness = 480f),
-                    )
-                    .assistantCapsule(
-                        surfaceColor = colors.chipBackground,
-                        strokeColor = colors.chipStroke,
-                        dark = colors.dark,
-                        elevation = AssistantCapsuleElevation.Chip,
-                        interactive = false,
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .padding(start = 13.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AssistantVoiceOrb(
-                    phase = speech.phase,
-                    level = speechLevel,
-                    modifier = Modifier.size(22.dp),
+            if (hasTranscript) {
+                Text(
+                    text = input.text.toString(),
+                    fontSize = 15.5.sp,
+                    lineHeight = 22.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = colors.inputPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(8.dp))
-                if (hasTranscript) {
+            } else {
+                AnimatedContent(
+                    targetState = statusLabel,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 })
+                            .togetherWith(fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 3 })
+                    },
+                    label = "assistant_voice_status_label",
+                ) { text ->
                     Text(
-                        text = input.text.toString(),
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.Normal,
-                        color = colors.inputPrimary,
-                        maxLines = 2,
+                        text = text,
+                        fontSize = 15.5.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.inputPrimary.copy(alpha = 0.90f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                } else {
-                    AnimatedContent(
-                        targetState = statusLabel,
-                        transitionSpec = {
-                            (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 })
-                                .togetherWith(fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 3 })
-                        },
-                        label = "assistant_voice_status_label",
-                    ) { text ->
-                        Text(
-                            text = text,
-                            fontSize = 14.5.sp,
-                            lineHeight = 20.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.inputPrimary.copy(alpha = 0.88f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
-        AssistantFloatingRoundButton(
+        AssistantInlineRoundButton(
             glyphKind = AssistantGlyphKind.Keyboard,
             contentDescription = stringResource(R.string.voice_use_keyboard),
-            surfaceColor = colors.chipBackground,
-            strokeColor = colors.chipStroke,
+            surfaceColor = colors.controlSurface,
             iconTint = colors.inputPrimary,
             dark = colors.dark,
             progress = keyboardProgress.value,
             enabled = keyboardProgress.value >= 0.4f,
+            pulseColor = Color.Unspecified,
+            pulseLevel = null,
             onClick = onKeyboard,
         )
-        Spacer(Modifier.width(10.dp))
-        AssistantFloatingRoundButton(
+        Spacer(Modifier.width(8.dp))
+        AssistantInlineRoundButton(
             glyphKind = AssistantGlyphKind.Stop,
             contentDescription = stringResource(R.string.voice_finish_speech),
             surfaceColor = colors.accent,
-            strokeColor = Color.Transparent,
             iconTint = colors.onAccent,
             dark = colors.dark,
             progress = stopProgress.value,
             enabled = stopProgress.value >= 0.4f && speech.phase != EtaSpeechPhase.RECOGNIZING,
+            pulseColor = colors.accent,
+            pulseLevel = if (speech.phase == EtaSpeechPhase.LISTENING) speechLevel else null,
             onClick = onFinishSpeech,
         )
     }
 }
 
 @Composable
-private fun AssistantFloatingRoundButton(
+private fun AssistantInlineRoundButton(
     glyphKind: AssistantGlyphKind,
     contentDescription: String,
     surfaceColor: Color,
-    strokeColor: Color,
     iconTint: Color,
     dark: Boolean,
     progress: Float,
     enabled: Boolean,
+    pulseColor: Color,
+    pulseLevel: (() -> Float)?,
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -591,7 +614,7 @@ private fun AssistantFloatingRoundButton(
     val press = rememberAssistantPressMotion()
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(38.dp)
             .graphicsLayer {
                 val entryScale = 0.84f + progress * 0.16f
                 val totalScale = entryScale * press.scale.value
@@ -599,15 +622,19 @@ private fun AssistantFloatingRoundButton(
                 scaleX = totalScale
                 scaleY = totalScale
             }
+            .drawBehind {
+                if (pulseLevel != null && pulseColor != Color.Unspecified) {
+                    val pulse = pulseLevel().coerceIn(0f, 1f)
+                    drawCircle(
+                        color = pulseColor.copy(alpha = 0.18f + 0.20f * pulse),
+                        radius = size.minDimension * (0.54f + 0.14f * pulse),
+                    )
+                }
+            }
             .assistantPressMotion(press, enabled = enabled)
-            .assistantCapsule(
-                surfaceColor = surfaceColor,
-                strokeColor = strokeColor,
-                dark = dark,
-                elevation = AssistantCapsuleElevation.Chip,
-                interactive = enabled,
-                interactionSource = interactionSource,
-            )
+            .clip(CircleShape)
+            .background(surfaceColor, CircleShape)
+            .assistantButtonFeedback(dark, interactionSource, enabled = enabled)
             .semantics(mergeDescendants = true) {
                 this.contentDescription = contentDescription
                 role = Role.Button
@@ -628,7 +655,7 @@ private fun AssistantFloatingRoundButton(
         AssistantActionGlyph(
             kind = glyphKind,
             tint = if (enabled) iconTint else iconTint.copy(alpha = 0.42f),
-            modifier = Modifier.size(if (glyphKind == AssistantGlyphKind.Stop) 19.dp else 20.dp),
+            modifier = Modifier.size(if (glyphKind == AssistantGlyphKind.Stop) 18.dp else 19.dp),
         )
     }
 }

@@ -39,6 +39,7 @@ import io.github.mangi.eta.agent.tool.device.AppLaunchTools
 import io.github.mangi.eta.agent.tool.device.DeviceContextTool
 import io.github.mangi.eta.agent.tool.device.GuiInteractionTools
 import io.github.mangi.eta.agent.tool.device.InvalidToolArgumentException
+import io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayController
 import io.github.mangi.eta.agent.web.AgentWebTools
 import io.github.mangi.eta.agent.web.WebHttpTransport
 import io.github.mangi.eta.config.Prefs
@@ -50,6 +51,7 @@ import io.github.mangi.eta.data.repository.AgentMemoryWriteResult
 import io.github.mangi.eta.data.repository.WebToolsSettingsRepository
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONException
@@ -202,7 +204,36 @@ internal class AgentLocalTools(
         if (closed.get()) throw AgentRunCancelledException()
         val control = guiControl
         return if (control != null && AgentToolRequirements.requiresGuiControl(toolCall.name)) {
-            control.withAction { generation -> executeLocal(toolCall, generation) }
+            val holdVirtualPreparation = shouldHoldVirtualDisplayPreparation(
+                toolName = toolCall.name,
+                argumentsJson = toolCall.argumentsJson,
+                virtualDisplayEnabled = virtualDisplayEnabled(),
+                virtualDisplayActive = VirtualDisplayController.snapshots.value.active,
+            )
+            val prepareToken = AtomicReference<Long?>(null)
+            try {
+                control.withAction(
+                    onBeforePublishAcquire = if (holdVirtualPreparation) {
+                        {
+                            if (prepareToken.get() == null) {
+                                prepareToken.set(VirtualDisplayController.beginPreparing())
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                ) { generation ->
+                    executeLocal(
+                        toolCall = toolCall,
+                        guiGeneration = generation,
+                        onMainDisplayLaunch = {
+                            prepareToken.getAndSet(null)?.let(VirtualDisplayController::endPreparing)
+                        },
+                    )
+                }
+            } finally {
+                prepareToken.getAndSet(null)?.let(VirtualDisplayController::endPreparing)
+            }
         } else {
             executeLocal(toolCall, null)
         }
@@ -211,6 +242,7 @@ internal class AgentLocalTools(
     private fun executeLocal(
         toolCall: AgentModelClient.ToolCall,
         guiGeneration: Long?,
+        onMainDisplayLaunch: () -> Unit = {},
     ): AgentModelClient.ToolResult =
         runCatching {
             if (closed.get()) throw AgentRunCancelledException()
@@ -273,7 +305,7 @@ internal class AgentLocalTools(
                 "search_apps" -> textResult(appLaunchTools.searchApps(args))
                 "launch_app" -> {
                     guiTools.clearObservation()
-                    val raw = appLaunchTools.launchApp(args)
+                    val raw = appLaunchTools.launchApp(args, onMainDisplayLaunch)
                     textResult(knowledgeInjector?.injectIntoAppToolJson(raw) ?: raw)
                 }
                 "present_to_user" -> {
@@ -282,7 +314,7 @@ internal class AgentLocalTools(
                 }
                 "open_uri" -> {
                     guiTools.clearObservation()
-                    val raw = appLaunchTools.openUri(args)
+                    val raw = appLaunchTools.openUri(args, onMainDisplayLaunch)
                     textResult(knowledgeInjector?.injectIntoAppToolJson(raw) ?: raw)
                 }
                 "browser_use" -> {
@@ -329,7 +361,7 @@ internal class AgentLocalTools(
                     val enriched = knowledgeInjector?.injectIntoAppToolJson(res.content)
                     if (enriched != null && enriched != res.content) res.copy(content = enriched) else res
                 }
-                "do_steps" -> guiTools.doSteps(args, appLaunchTools::launchApp)
+                "do_steps" -> guiTools.doSteps(args) { stepArgs -> appLaunchTools.launchApp(stepArgs, onMainDisplayLaunch) }
                 "type_text" -> guiTools.afterAction(guiTools.typeText(args))
                 // 旧会话或旧入口仍可能请求这些工具名；保留执行路径，但不再出现在模型目录里。
                 "input_text" -> guiTools.afterAction(guiTools.inputText(args))
@@ -580,7 +612,31 @@ internal class AgentLocalTools(
     private fun textResult(content: String): AgentModelClient.ToolResult =
         AgentModelClient.ToolResult(content)
 
-    private companion object {
+    internal companion object {
+        internal fun shouldHoldVirtualDisplayPreparation(
+            toolName: String,
+            argumentsJson: String,
+            virtualDisplayEnabled: Boolean,
+            virtualDisplayActive: Boolean,
+        ): Boolean {
+            if (!virtualDisplayEnabled || virtualDisplayActive) return false
+            return when (toolName) {
+                "open_uri" -> true
+                "launch_app" -> {
+                    val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrNull()
+                    !args?.optString("display", "auto")?.trim().equals("main", ignoreCase = true)
+                }
+                "do_steps" -> {
+                    val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrNull()
+                    val firstStep = args?.optJSONArray("steps")?.optJSONObject(0) ?: return false
+                    if (firstStep.optString("tool").trim() != "launch_app") return false
+                    val display = firstStep.optJSONObject("args")?.optString("display", "")?.trim().orEmpty()
+                        .ifEmpty { firstStep.optString("display", "auto").trim() }
+                    !display.equals("main", ignoreCase = true)
+                }
+                else -> false
+            }
+        }
         val DEVICE_DIRECT_TOOL_NAMES = AgentPhoneToolCatalog.direct + setOf(
             "set_alarm",
             "set_timer",

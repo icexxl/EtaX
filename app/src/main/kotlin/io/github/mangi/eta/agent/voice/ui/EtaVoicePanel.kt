@@ -4,19 +4,27 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -31,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -72,6 +82,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -268,7 +282,7 @@ internal fun EtaVoicePanel(
             level = speechLevel,
         )
         EtaAssistantWave(
-            active = (speech.active || !entranceComplete) && !exitRequested,
+            active = speech.active && !exitRequested,
             level = speechLevel,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -279,6 +293,10 @@ internal fun EtaVoicePanel(
                 .graphicsLayer {
                     alpha = entryAlpha.value * exitFade
                     translationY = (1f - entryProgress.value) * entryOffsetPx + exitProgress * exitOffsetPx
+                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    val popScale = 0.95f + 0.05f * entryProgress.value
+                    scaleX = popScale
+                    scaleY = popScale
                 },
         ) {
             val keyboardVisible by remember(density, imeInsets, navigationInsets) {
@@ -380,7 +398,7 @@ private fun BoxScope.AssistantPanel(
     val dismissThresholdPx = with(density) { 92.dp.toPx() }
     val maxHandoffVisualPx = with(density) { 40.dp.toPx() }
     val autoSettleTolerancePx = with(density) { 6.dp.toPx() }
-    val dragHandleHeightPx = with(density) { 38.dp.toPx() }
+    val dragHandleHeightPx = with(density) { 48.dp.toPx() }
     val contentFitSlackPx = with(density) { 12.dp.toPx() }
     val availableMaxHeightPx = (maxContentHeightPx - imeOverlapPx).coerceAtLeast(0f)
     val minimumContentHeightPx = with(density) { 140.dp.toPx() }.coerceAtMost(availableMaxHeightPx)
@@ -606,6 +624,21 @@ private fun BoxScope.AssistantPanel(
     val sheetCornerRadius = 32.dp
     val sheetShape = remember { AssistantSheetShape(topRadius = sheetCornerRadius, cornerWeight = 2.6f) }
     val sheetSurfaceVisible = hasMessages || sheetBackgroundAlpha.value > 0.001f
+    val processingShimmerAlpha by animateFloatAsState(
+        targetValue = if (hasMessages && state.phase == EtaVoicePhase.PROCESSING) 1f else 0f,
+        animationSpec = tween(260),
+        label = "assistant_sheet_processing_shimmer",
+    )
+    val shimmerTransition = rememberInfiniteTransition(label = "assistant_sheet_rim_transition")
+    val rimShift by shimmerTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "assistant_sheet_rim_shift",
+    )
 
     Column(
         modifier = Modifier
@@ -655,8 +688,9 @@ private fun BoxScope.AssistantPanel(
                 }
                 drawContent()
                 if (sheetAlpha > 0.01f && size.height > 8f) {
+                    val cornerPx = sheetCornerRadius.toPx()
                     val rimFadePx = minOf(84.dp.toPx(), size.height * 0.55f)
-                    val path = buildAssistantSheetPath(size, sheetCornerRadius.toPx(), 2.6f)
+                    val path = buildAssistantSheetPath(size, cornerPx, 2.6f)
                     drawPath(
                         path = path,
                         brush = Brush.verticalGradient(
@@ -667,6 +701,21 @@ private fun BoxScope.AssistantPanel(
                         ),
                         style = Stroke(width = 1.15.dp.toPx()),
                     )
+                    if (processingShimmerAlpha > 0.01f) {
+                        val rimPath = buildAssistantRimPath(size, cornerPx, 2.6f)
+                        val span = size.width.coerceAtLeast(1f)
+                        val offsetX = (rimShift - 0.5f) * span * 1.6f
+                        drawPath(
+                            path = rimPath,
+                            brush = Brush.linearGradient(
+                                colors = GeminiSweepColors,
+                                start = Offset(offsetX, 0f),
+                                end = Offset(offsetX + span, 0f),
+                            ),
+                            alpha = processingShimmerAlpha * sheetAlpha * 0.85f,
+                            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }
                 }
             }
             // 背景先覆盖导航区域，再让内容避开系统栏；否则底部 Insets 会露出下层窗口。
@@ -687,6 +736,10 @@ private fun BoxScope.AssistantPanel(
                     colors = colors,
                     handoffReady = handoffReady,
                     handoffProgress = handoffPullProgress,
+                    isProcessing = state.phase == EtaVoicePhase.PROCESSING,
+                    canOpenConversation = canOpenConversation,
+                    onOpenConversation = onOpenConversation,
+                    onClose = onClose,
                     modifier = Modifier
                         .onGloballyPositioned { handleCoords = it }
                         .pointerInput(Unit) {
@@ -748,6 +801,7 @@ private fun BoxScope.AssistantPanel(
             speech = speech,
             speechLevel = speechLevel,
             recognitionEnabled = recognitionEnabled,
+            floating = !hasMessages,
             inputFocusRequestKey = inputFocusRequestKey,
             onInputFocus = onInputFocus,
             onMicrophone = onMicrophone,
@@ -763,8 +817,8 @@ private fun BoxScope.AssistantPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = 18.dp,
-                    end = 18.dp,
+                    start = 16.dp,
+                    end = 16.dp,
                     top = 2.dp,
                     bottom = 14.dp,
                 ),
@@ -869,9 +923,14 @@ private fun DragHandle(
     colors: EtaVoicePanelColors,
     handoffReady: Boolean,
     handoffProgress: Float,
+    isProcessing: Boolean,
+    canOpenConversation: Boolean,
+    onOpenConversation: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 把手是接管的唯一入口：拉到阈值时变宽并染成主色，配合微文案与触觉反馈提示松手进入本体。
+    // 把手是接管的唯一入口：拉到阈值时变宽并染成主色，配合微文案与触觉反馈提示松手进入本体；
+    // 两侧采用 Pixel Gemini 浮窗顶栏风格提供品牌星标与展开/关闭快捷操作，中央仍保持无障碍拖拽区域。
     val handleWidth by animateDpAsState(
         targetValue = if (handoffReady) 52.dp else 36.dp,
         animationSpec = folmeSpring(damping = 0.88f, response = 0.26f),
@@ -890,18 +949,62 @@ private fun DragHandle(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(48.dp)
             .testTag("eta_assistant_drag_handle"),
     ) {
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 15.dp)
-                .graphicsLayer { translationY = -7.dp.toPx() * hintAlpha }
+                .padding(top = 8.dp)
+                .graphicsLayer { translationY = -3.dp.toPx() * hintAlpha }
                 .size(width = handleWidth, height = 4.dp)
                 .clip(CircleShape)
                 .background(handleColor),
         )
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 18.dp, top = 8.dp)
+                .graphicsLayer { alpha = 1f - hintAlpha * 0.85f },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GeminiSparkleGlyph(
+                modifier = Modifier.size(18.dp),
+                animated = isProcessing,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "EtaX",
+                color = colors.inputPrimary,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 12.dp, top = 8.dp)
+                .graphicsLayer { alpha = 1f - hintAlpha * 0.85f },
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canOpenConversation) {
+                SheetHeaderIconButton(
+                    glyphKind = AssistantGlyphKind.ExpandFull,
+                    contentDescription = stringResource(R.string.voice_open_full_app),
+                    colors = colors,
+                    onClick = onOpenConversation,
+                )
+            }
+            SheetHeaderIconButton(
+                glyphKind = AssistantGlyphKind.Close,
+                contentDescription = stringResource(R.string.voice_close_overlay),
+                colors = colors,
+                onClick = onClose,
+            )
+        }
         if (hintAlpha > 0.01f) {
             Text(
                 text = stringResource(
@@ -918,6 +1021,50 @@ private fun DragHandle(
                     .graphicsLayer { alpha = hintAlpha },
             )
         }
+    }
+}
+
+@Composable
+private fun SheetHeaderIconButton(
+    glyphKind: AssistantGlyphKind,
+    contentDescription: String,
+    colors: EtaVoicePanelColors,
+    onClick: () -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val press = rememberAssistantPressMotion()
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .graphicsLayer {
+                scaleX = press.scale.value
+                scaleY = press.scale.value
+            }
+            .assistantPressMotion(press, enabled = true)
+            .clip(CircleShape)
+            .background(colors.controlSurface, CircleShape)
+            .assistantButtonFeedback(colors.dark, interactionSource, enabled = true)
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = contentDescription
+                role = Role.Button
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AssistantActionGlyph(
+            kind = glyphKind,
+            tint = colors.inputPrimary,
+            modifier = Modifier.size(15.dp),
+        )
     }
 }
 

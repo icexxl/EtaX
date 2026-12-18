@@ -50,6 +50,8 @@ internal data class VirtualDisplaySnapshot(
     val userControlling: Boolean = false,
     /** 是否正在执行从虚拟屏到物理主屏的破壁全屏放大动画。 */
     val materializingToMain: Boolean = false,
+    /** 正在准备创建或接管后台虚拟屏；期间物理主屏仍归用户，不亮起四边流光或物理屏浮窗。 */
+    val preparing: Boolean = false,
     /** 最新采集的画面帧。 */
     val frame: ImageBitmap? = null,
     val frameSequence: Long = 0L,

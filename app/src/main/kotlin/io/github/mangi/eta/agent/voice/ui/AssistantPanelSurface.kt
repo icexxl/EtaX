@@ -1,5 +1,9 @@
 package io.github.mangi.eta.agent.voice.ui
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.SweepGradient
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -21,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -42,10 +47,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
@@ -70,6 +78,30 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
 
+internal val GeminiBlue = Color(0xFF4285F4)
+internal val GeminiSky = Color(0xFF6BA4FF)
+internal val GeminiViolet = Color(0xFF9B72CB)
+internal val GeminiRose = Color(0xFFD96570)
+internal val GeminiWarm = Color(0xFFFBBC04)
+
+internal val GeminiSweepColors = listOf(
+    GeminiBlue,
+    GeminiViolet,
+    GeminiRose,
+    GeminiWarm,
+    GeminiSky,
+    GeminiBlue,
+)
+
+internal val GeminiSweepArgb = intArrayOf(
+    GeminiBlue.toArgb(),
+    GeminiViolet.toArgb(),
+    GeminiRose.toArgb(),
+    GeminiWarm.toArgb(),
+    GeminiSky.toArgb(),
+    GeminiBlue.toArgb(),
+)
+
 @Immutable
 internal data class EtaVoicePanelColors(
     val dark: Boolean,
@@ -79,8 +111,10 @@ internal data class EtaVoicePanelColors(
     val content: Color,
     val input: Color,
     val focusedInput: Color,
+    val sheetInput: Color,
     val chipBackground: Color,
     val controlSurface: Color,
+    val geminiIconTint: Color,
     val inputPrimary: Color,
     val inputSecondary: Color,
     val inputTertiary: Color,
@@ -96,7 +130,7 @@ internal data class EtaVoicePanelColors(
 @Composable
 internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
     val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-    val accent = MiuixTheme.colorScheme.primary
+    val accent = GeminiBlue
     val destructive = MiuixTheme.colorScheme.error
     return remember(dark, accent, destructive) {
         if (dark) {
@@ -106,21 +140,23 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 onAccent = Color.White,
                 error = destructive,
                 // 回复面板底色保持完全不透明，确保向下连续覆盖导航栏区域时不透出桌面残影。
-                content = Color(0xFF17191E),
-                input = Color(0xF023262E),
-                focusedInput = Color(0xFA2B2F39),
-                chipBackground = Color(0xEB22252D),
-                controlSurface = Color(0x1CFFFFFF),
-                inputPrimary = Color(0xF2FFFFFF),
-                inputSecondary = Color(0xB8FFFFFF),
-                inputTertiary = Color(0x5CFFFFFF),
-                tertiary = Color(0x36FFFFFF),
-                panelSpecular = Color(0x29FFFFFF),
-                chipStroke = Color(0x1EFFFFFF),
-                idleScrim = Color(0x18000000),
-                sheetScrim = Color(0x59000000),
-                voiceBottomCushion = Color(0xBA060810),
-                textBottomCushion = Color(0x880D1017),
+                content = Color(0xFF13151A),
+                input = Color(0xF71E2028),
+                focusedInput = Color(0xFF252833),
+                sheetInput = Color(0xFF22252E),
+                chipBackground = Color(0xF51F222A),
+                controlSurface = Color(0xFF2B2F3B),
+                geminiIconTint = Color(0xFF8AB4F8),
+                inputPrimary = Color(0xFFF1F3F4),
+                inputSecondary = Color(0xFFBDC1C6),
+                inputTertiary = Color(0xFF9AA0A6),
+                tertiary = Color(0x4AFFFFFF),
+                panelSpecular = Color(0x28FFFFFF),
+                chipStroke = Color(0x24FFFFFF),
+                idleScrim = Color(0x16000000),
+                sheetScrim = Color(0x52000000),
+                voiceBottomCushion = Color(0xA4070912),
+                textBottomCushion = Color(0x420A0D16),
             )
         } else {
             EtaVoicePanelColors(
@@ -128,23 +164,23 @@ internal fun rememberEtaVoicePanelColors(): EtaVoicePanelColors {
                 accent = accent,
                 onAccent = Color.White,
                 error = destructive,
-                content = Color(0xFFF7F8FA),
-                // 柔和瓷白略带通透感，配合逆裁剪阴影在深色壁纸上不过曝、浅色背景上层次分明。
-                input = Color(0xF2FAFAFC),
-                focusedInput = Color(0xFCFFFFFF),
-                chipBackground = Color(0xEEFAFAFC),
-                controlSurface = Color(0x0F11141A),
-                inputPrimary = Color(0xEB11141A),
-                inputSecondary = Color(0xA611141A),
-                inputTertiary = Color(0x5411141A),
-                tertiary = Color(0x2411141A),
-                panelSpecular = Color(0xEBFFFFFF),
-                chipStroke = Color(0x12000000),
+                content = Color(0xFFF6F8FC),
+                input = Color(0xFBFFFFFF),
+                focusedInput = Color(0xFFFFFFFF),
+                sheetInput = Color(0xFFFFFFFF),
+                chipBackground = Color(0xF7FFFFFF),
+                controlSurface = Color(0xFFEAF0F9),
+                geminiIconTint = Color(0xFF1A73E8),
+                inputPrimary = Color(0xFF1F1F1F),
+                inputSecondary = Color(0xFF444746),
+                inputTertiary = Color(0xFF747775),
+                tertiary = Color(0x331F1F1F),
+                panelSpecular = Color(0xF0FFFFFF),
+                chipStroke = Color(0x181A73E8),
                 idleScrim = Color(0x0A000000),
                 sheetScrim = Color(0x30000000),
-                // 语音态底部以渐进暗调柔化桌面 Dock 高饱和图标，让底部流光与悬浮胶囊干净浮现。
-                voiceBottomCushion = Color(0x98080B14),
-                textBottomCushion = Color(0x7CF3F5F9),
+                voiceBottomCushion = Color(0x780B1020),
+                textBottomCushion = Color(0x34EDF2FA),
             )
         }
     }
@@ -473,11 +509,245 @@ internal fun Modifier.assistantCapsule(
         .then(feedback)
 }
 
+private class PillSweepCache(
+    var width: Float = -1f,
+    var height: Float = -1f,
+    var shader: SweepGradient? = null,
+    var lastBlurPx: Float = -1f,
+    var blurFilter: BlurMaskFilter? = null,
+)
+
+/**
+ * Gemini 标志性四点星徽章：使用四段平滑内凹贝塞尔曲线构成四角星，
+ * 在处理或说话状态下呈现轻盈的旋转与呼吸光感。
+ */
+@Composable
+internal fun GeminiSparkleGlyph(
+    modifier: Modifier = Modifier.size(22.dp),
+    animated: Boolean = false,
+    level: () -> Float = { 0f },
+) {
+    val transition = rememberInfiniteTransition(label = "gemini_sparkle")
+    val pulse by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "gemini_sparkle_pulse",
+    )
+    val tilt by transition.animateFloat(
+        initialValue = -14f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "gemini_sparkle_tilt",
+    )
+    val path = remember { Path() }
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+        val energy = if (animated) level().coerceIn(0f, 1f) else 0f
+        val scale = if (animated) 0.92f + 0.14f * pulse + 0.08f * energy else 1f
+        val rotation = if (animated) tilt else 0f
+        val r = size.minDimension * 0.44f
+        path.reset()
+        appendGeminiStarPath(path, center.x, center.y, r)
+        val brush = Brush.linearGradient(
+            colors = listOf(GeminiBlue, GeminiSky, GeminiViolet, GeminiRose),
+            start = Offset(0f, size.height),
+            end = Offset(size.width, 0f),
+        )
+        withTransform({
+            scale(scaleX = scale, scaleY = scale, pivot = center)
+            if (rotation != 0f) rotate(degrees = rotation, pivot = center)
+        }) {
+            drawPath(path = path, brush = brush)
+        }
+    }
+}
+
+private fun appendGeminiStarPath(
+    path: Path,
+    cx: Float,
+    cy: Float,
+    r: Float,
+) {
+    val near = r * 0.08f
+    val far = r * 0.44f
+    path.moveTo(cx, cy - r)
+    path.cubicTo(cx + near, cy - far, cx + far, cy - near, cx + r, cy)
+    path.cubicTo(cx + far, cy + near, cx + near, cy + far, cx, cy + r)
+    path.cubicTo(cx - near, cy + far, cx - far, cy + near, cx - r, cy)
+    path.cubicTo(cx - far, cy - near, cx - near, cy - far, cx, cy - r)
+    path.close()
+}
+
+/**
+ * Pixel Gemini 发光悬浮胶囊：
+ * - `floating = true`（初始桌面浮窗态）：绘制硬件投影、四色流光外晕、不透明内芯与流动渐变成形边框；
+ * - `floating = false`（半屏对话内嵌输入栏）：仅绘制内芯与贴边描边，绝不向底部导航区溢出外晕或阴影。
+ */
+@Composable
+internal fun Modifier.geminiFloatingPill(
+    surfaceColor: Color,
+    strokeColor: Color,
+    dark: Boolean,
+    floating: Boolean,
+    glowIntensity: Float,
+    animated: Boolean,
+    voiceLevel: () -> Float = { 0f },
+    cornerRadius: Dp = 28.dp,
+    pressMotion: AssistantPressMotion? = null,
+): Modifier {
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val shadow = remember(dark) {
+        Shadow(
+            radius = if (dark) 12.dp else 18.dp,
+            color = Color.Black,
+            alpha = if (dark) 0.34f else 0.12f,
+        )
+    }
+    val shadowContext = LocalGraphicsContext.current.shadowContext
+    val shadowPainter = remember(shadowContext, shadow, shape) {
+        shadowContext.createDropShadowPainter(shape, shadow)
+    }
+    val transition = rememberInfiniteTransition(label = "gemini_pill_glow")
+    val sweepAngle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "gemini_pill_sweep",
+    )
+    val sweepCache = remember { PillSweepCache() }
+    val shaderMatrix = remember { Matrix() }
+    val haloPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+    }
+    val rimPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+    }
+
+    return this
+        .then(if (pressMotion == null) Modifier else Modifier.graphicsLayer {
+            scaleX = pressMotion.scale.value
+            scaleY = pressMotion.scale.value
+        })
+        .drawBehind {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@drawBehind
+            val hardware = drawContext.canvas.nativeCanvas.isHardwareAccelerated
+            val rPx = cornerRadius.toPx().coerceIn(0f, minOf(w, h) * 0.5f)
+            val intensity = glowIntensity.coerceIn(0f, 1f)
+            val showGeminiGlow = floating || intensity > 0.01f
+            val angle = if (showGeminiGlow) sweepAngle else 0f
+            val energy = if (animated) voiceLevel().coerceIn(0f, 1f) else 0f
+
+            val shader = if (showGeminiGlow) {
+                val existing = sweepCache.shader
+                if (existing == null || sweepCache.width != w || sweepCache.height != h) {
+                    SweepGradient(w * 0.5f, h * 0.5f, GeminiSweepArgb, null).also {
+                        sweepCache.width = w
+                        sweepCache.height = h
+                        sweepCache.shader = it
+                    }
+                } else {
+                    existing
+                }
+            } else {
+                null
+            }
+            if (shader != null) {
+                shaderMatrix.setRotate(angle, w * 0.5f, h * 0.5f)
+                shader.setLocalMatrix(shaderMatrix)
+            }
+
+            if (floating) {
+                if (hardware) {
+                    with(shadowPainter) { draw(size) }
+                }
+                if (intensity > 0.01f && shader != null) {
+                    val blurPx = (10f + 5f * energy) * density
+                    val haloAlpha = ((if (dark) 0.56f else 0.40f) * intensity * (1f + 0.35f * energy))
+                        .coerceIn(0f, 0.88f)
+                    drawIntoCanvas { canvas ->
+                        haloPaint.shader = shader
+                        haloPaint.strokeWidth = if (hardware) (4.5f + 3.0f * energy) * density else 2.2f * density
+                        haloPaint.maskFilter = if (hardware) {
+                            val currentFilter = sweepCache.blurFilter
+                            if (currentFilter == null || kotlin.math.abs(blurPx - sweepCache.lastBlurPx) > 1f) {
+                                BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL).also {
+                                    sweepCache.blurFilter = it
+                                    sweepCache.lastBlurPx = blurPx
+                                }
+                            } else {
+                                currentFilter
+                            }
+                        } else {
+                            null
+                        }
+                        val effectiveAlpha = if (hardware) haloAlpha else haloAlpha * 0.45f
+                        haloPaint.alpha = (effectiveAlpha * 255f).toInt().coerceIn(0, 255)
+                        canvas.nativeCanvas.drawRoundRect(0f, 0f, w, h, rPx, rPx, haloPaint)
+                    }
+                }
+            }
+
+            drawRoundRect(
+                color = surfaceColor,
+                cornerRadius = CornerRadius(rPx, rPx),
+            )
+
+            if (strokeColor.alpha > 0f) {
+                drawRoundRect(
+                    color = strokeColor,
+                    cornerRadius = CornerRadius(rPx, rPx),
+                    style = Stroke(width = (if (floating) 0.75f else 1.0f).dp.toPx()),
+                )
+            }
+
+            if (intensity > 0.01f && shader != null) {
+                val rimWidthPx = (if (animated || intensity > 0.65f) 1.85f else 1.35f).dp.toPx()
+                val rimAlpha = if (floating) {
+                    (0.55f + 0.40f * intensity).coerceIn(0f, 0.96f)
+                } else {
+                    (0.88f * intensity).coerceIn(0f, 0.90f)
+                }
+                drawIntoCanvas { canvas ->
+                    rimPaint.shader = shader
+                    rimPaint.strokeWidth = rimWidthPx
+                    rimPaint.alpha = (rimAlpha * 255f).toInt().coerceIn(0, 255)
+                    canvas.nativeCanvas.drawRoundRect(0f, 0f, w, h, rPx, rPx, rimPaint)
+                }
+            }
+        }
+        .clip(shape)
+}
+
 internal enum class AssistantGlyphKind {
     Voice,
     Send,
     Stop,
     Keyboard,
+    ExpandFull,
+    Close,
+    Summary,
+    Explain,
+    Extract,
 }
 
 /**
@@ -489,31 +759,43 @@ internal fun AssistantActionGlyph(
     tint: Color,
     modifier: Modifier = Modifier.size(20.dp),
 ) {
+    val sparklePath = remember { Path() }
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         val u = minOf(w, h) / 24f
         when (kind) {
             AssistantGlyphKind.Voice -> {
-                val stroke = 2.15f * u
-                val centerY = h * 0.5f
-                val bars = floatArrayOf(
-                    6.2f, 3.0f,
-                    10.1f, 6.6f,
-                    13.9f, 4.8f,
-                    17.8f, 2.6f,
+                val stroke = 1.95f * u
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(9.2f * u, 3.6f * u),
+                    size = Size(5.6f * u, 9.6f * u),
+                    cornerRadius = CornerRadius(2.8f * u, 2.8f * u),
                 )
-                for (i in bars.indices step 2) {
-                    val x = bars[i] * u
-                    val halfSpan = bars[i + 1] * u
-                    drawLine(
-                        color = tint,
-                        start = Offset(x, centerY - halfSpan),
-                        end = Offset(x, centerY + halfSpan),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
+                drawArc(
+                    color = tint,
+                    startAngle = 0f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(6.7f * u, 5.1f * u),
+                    size = Size(10.6f * u, 10.6f * u),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(12.0f * u, 15.7f * u),
+                    end = Offset(12.0f * u, 19.6f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(9.2f * u, 19.6f * u),
+                    end = Offset(14.8f * u, 19.6f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
             }
             AssistantGlyphKind.Send -> {
                 val stroke = 2.25f * u
@@ -571,21 +853,123 @@ internal fun AssistantActionGlyph(
                     cap = StrokeCap.Round,
                 )
             }
+            AssistantGlyphKind.ExpandFull -> {
+                val stroke = 2.0f * u
+                drawLine(
+                    color = tint,
+                    start = Offset(13.5f * u, 10.5f * u),
+                    end = Offset(18.5f * u, 5.5f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                val topRightWing = Path().apply {
+                    moveTo(12.5f * u, 5.5f * u)
+                    lineTo(18.5f * u, 5.5f * u)
+                    lineTo(18.5f * u, 11.5f * u)
+                }
+                drawPath(
+                    path = topRightWing,
+                    color = tint,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(10.5f * u, 13.5f * u),
+                    end = Offset(5.5f * u, 18.5f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                val bottomLeftWing = Path().apply {
+                    moveTo(5.5f * u, 12.5f * u)
+                    lineTo(5.5f * u, 18.5f * u)
+                    lineTo(11.5f * u, 18.5f * u)
+                }
+                drawPath(
+                    path = bottomLeftWing,
+                    color = tint,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+            AssistantGlyphKind.Close -> {
+                val stroke = 2.05f * u
+                drawLine(
+                    color = tint,
+                    start = Offset(7.0f * u, 7.0f * u),
+                    end = Offset(17.0f * u, 17.0f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(17.0f * u, 7.0f * u),
+                    end = Offset(7.0f * u, 17.0f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+            AssistantGlyphKind.Summary -> {
+                val stroke = 1.9f * u
+                drawLine(
+                    color = tint,
+                    start = Offset(5.0f * u, 7.2f * u),
+                    end = Offset(19.0f * u, 7.2f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(5.0f * u, 12.0f * u),
+                    end = Offset(19.0f * u, 12.0f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = tint,
+                    start = Offset(5.0f * u, 16.8f * u),
+                    end = Offset(13.5f * u, 16.8f * u),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                )
+            }
+            AssistantGlyphKind.Explain -> {
+                sparklePath.reset()
+                appendGeminiStarPath(sparklePath, 10.5f * u, 12.5f * u, 6.8f * u)
+                appendGeminiStarPath(sparklePath, 18.0f * u, 6.2f * u, 2.6f * u)
+                drawPath(path = sparklePath, color = tint)
+            }
+            AssistantGlyphKind.Extract -> {
+                val stroke = 1.85f * u
+                for (rowY in floatArrayOf(7.2f, 12.0f, 16.8f)) {
+                    drawCircle(
+                        color = tint,
+                        radius = 1.25f * u,
+                        center = Offset(5.8f * u, rowY * u),
+                    )
+                    drawLine(
+                        color = tint,
+                        start = Offset(9.6f * u, rowY * u),
+                        end = Offset(19.0f * u, rowY * u),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
         }
     }
 }
 
 private val AiOrbColors = listOf(
-    Color(0xFF3B82F6),
-    Color(0xFF8B5CF6),
-    Color(0xFFEC4899),
-    Color(0xFFF59E0B),
-    Color(0xFF3B82F6),
+    GeminiBlue,
+    GeminiSky,
+    GeminiViolet,
+    GeminiRose,
+    GeminiWarm,
+    GeminiBlue,
 )
 
 /**
  * 语音胶囊前导流体律动指示器：在绘制阶段直接读取麦克风电平，聆听时驱动四根多彩声波柱，
- * 识别阶段平滑切入旋转光环，不叠加浑浊底圈。
+ * 识别阶段平滑切入旋转光环与星芒，不叠加浑浊底圈。
  */
 @Composable
 internal fun AssistantVoiceOrb(
@@ -612,18 +996,19 @@ internal fun AssistantVoiceOrb(
         ),
         label = "assistant_voice_orb_spin",
     )
+    val centerStarPath = remember { Path() }
     Canvas(modifier = modifier) {
         val center = Offset(size.width * 0.5f, size.height * 0.5f)
         val radius = size.minDimension * 0.5f
         val gradient = Brush.linearGradient(
-            colors = listOf(Color(0xFF3B82F6), Color(0xFF8B5CF6), Color(0xFFEC4899)),
+            colors = listOf(GeminiBlue, GeminiSky, GeminiViolet, GeminiRose),
             start = Offset(0f, size.height),
             end = Offset(size.width, 0f),
         )
         if (phase == EtaSpeechPhase.RECOGNIZING) {
-            val arcRadius = radius * 0.72f
+            val arcRadius = radius * 0.76f
             drawCircle(
-                color = Color(0xFF8B5CF6).copy(alpha = 0.18f),
+                color = GeminiViolet.copy(alpha = 0.18f),
                 radius = arcRadius,
                 center = center,
                 style = Stroke(width = 2.0.dp.toPx()),
@@ -637,6 +1022,9 @@ internal fun AssistantVoiceOrb(
                 size = Size(arcRadius * 2f, arcRadius * 2f),
                 style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round),
             )
+            centerStarPath.reset()
+            appendGeminiStarPath(centerStarPath, center.x, center.y, radius * 0.36f)
+            drawPath(path = centerStarPath, brush = gradient)
         } else {
             val energy = level().coerceIn(0f, 1f)
             val stroke = 2.2.dp.toPx()

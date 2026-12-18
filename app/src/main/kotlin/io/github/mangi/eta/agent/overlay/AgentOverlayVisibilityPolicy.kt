@@ -54,7 +54,22 @@ internal object AgentOverlayVisibilityPolicy {
         supportsLiveUpdate: Boolean,
         stageExpanded: Boolean = false,
         hasPendingConfirmation: Boolean = false,
-    ): Boolean = virtualDisplayActive && supportsLiveUpdate && !stageExpanded && !hasPendingConfirmation
+        virtualDisplayPreparing: Boolean = false,
+    ): Boolean = (virtualDisplayActive || virtualDisplayPreparing) &&
+        supportsLiveUpdate &&
+        !stageExpanded &&
+        !hasPendingConfirmation
+
+    /**
+     * 虚拟屏正在准备创建/接管期间（尚未激活且未展开/无待确认弹窗），暂不挂载物理主屏浮窗与四边流光，
+     * 避免切后台后先闪一下主屏流彩再切入虚拟屏。
+     */
+    internal fun shouldSuppressOverlayWhilePreparingVirtualDisplay(
+        virtualDisplayPreparing: Boolean,
+        virtualDisplayActive: Boolean,
+        stageExpanded: Boolean = false,
+        hasPendingConfirmation: Boolean = false,
+    ): Boolean = virtualDisplayPreparing && !virtualDisplayActive && !stageExpanded && !hasPendingConfirmation
 
     /**
      * 模型任务完成后不再弹出悬浮半屏结果卡片；统一交由灵动岛（Live Update）显示“已完成”

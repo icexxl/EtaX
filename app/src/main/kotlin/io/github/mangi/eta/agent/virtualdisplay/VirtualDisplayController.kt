@@ -60,6 +60,8 @@ internal object VirtualDisplayController {
 
     private val frameSequenceGenerator = AtomicLong(0L)
     private val touchSequenceGenerator = AtomicLong(0L)
+    private val preparingTokenSeq = AtomicLong(0L)
+    private val preparingTokens = linkedSetOf<Long>()
 
     @Volatile
     private var highFrequencyPreview: Boolean = false
@@ -105,6 +107,27 @@ internal object VirtualDisplayController {
 
     fun currentDisplayId(): Int = synchronized(lock) {
         sessionState.active?.displayId ?: Display.DEFAULT_DISPLAY
+    }
+
+    fun beginPreparing(): Long = synchronized(lock) {
+        val token = preparingTokenSeq.incrementAndGet()
+        preparingTokens.add(token)
+        val current = mutableSnapshots.value
+        if (!current.active && !current.preparing) {
+            mutableSnapshots.value = current.copy(preparing = true)
+        }
+        token
+    }
+
+    fun endPreparing(token: Long) {
+        synchronized(lock) {
+            if (!preparingTokens.remove(token)) return
+            val stillPreparing = preparingTokens.isNotEmpty()
+            val current = mutableSnapshots.value
+            if (!current.active && current.preparing != stillPreparing) {
+                mutableSnapshots.value = current.copy(preparing = stillPreparing)
+            }
+        }
     }
 
     /**
@@ -906,7 +929,12 @@ internal object VirtualDisplayController {
             shellId = shellDisplayId.also { shellDisplayId = Display.INVALID_DISPLAY }
             toRestoreShell = shellMutedPackages.toList().also { shellMutedPackages.clear() }
             toRestoreRoot = rootMutedPackages.toList().also { rootMutedPackages.clear() }
-            mutableSnapshots.value = VirtualDisplaySnapshot.Inactive
+            val stillPreparing = preparingTokens.isNotEmpty()
+            mutableSnapshots.value = if (stillPreparing) {
+                VirtualDisplaySnapshot.Inactive.copy(preparing = true)
+            } else {
+                VirtualDisplaySnapshot.Inactive
+            }
             val detached = displayResources
             displayResources = null
             latestFullBitmap?.let { if (!it.isRecycled) it.recycle() }

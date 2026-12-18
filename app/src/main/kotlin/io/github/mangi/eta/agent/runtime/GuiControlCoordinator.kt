@@ -97,7 +97,10 @@ internal class GuiControlCoordinator {
             if (closed) binding.close() else cancellationBinding = binding
         }
 
-        fun <T> withAction(block: (generation: Long) -> T): T {
+        fun <T> withAction(
+            onBeforePublishAcquire: (() -> Unit)? = null,
+            block: (generation: Long) -> T,
+        ): T {
             controller.throwIfCancelled()
             val queued = lock.withLock {
                 checkOpen()
@@ -113,13 +116,17 @@ internal class GuiControlCoordinator {
             val actionGeneration = lock.withLock {
                 while (true) {
                     checkOpen()
-                    if (owner === this && !userPauseRequested) break
+                    if (owner === this && !userPauseRequested) {
+                        onBeforePublishAcquire?.invoke()
+                        break
+                    }
                     if (owner == null && !userPauseRequested && waiting.peekFirst() === this) {
                         waiting.removeFirst()
                         owner = this
                         lastOwnerRunId = runId
                         generation++
                         acquired = true
+                        onBeforePublishAcquire?.invoke()
                         mutableState.value = State(runId)
                         break
                     }

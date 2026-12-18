@@ -110,7 +110,7 @@ internal class AgentExecutionService : Service() {
         when (intent?.action) {
             ACTION_STOP -> stopTasks()
             ACTION_DISMISS_COMPLETION -> dismissCompletionOnMain()
-            ACTION_OPEN_VIRTUAL_DISPLAY_STAGE -> onOpenVirtualDisplayStage?.invoke()
+            ACTION_OPEN_VIRTUAL_DISPLAY_STAGE -> requestOpenVirtualDisplayStage()
             else -> {
                 ensureForeground()
                 refreshNotification()
@@ -227,16 +227,27 @@ internal class AgentExecutionService : Service() {
             virtualDisplayActive = vdActiveSnapshot,
             virtualDisplayAppName = vdAppNameSnapshot,
         )
-        val tap = if (content.kind == ExecutionNotificationContent.Kind.BACKGROUND_COMMANDS) {
+        val previewStage = if (content.kind == ExecutionNotificationContent.Kind.AGENT_RUN && vdActiveSnapshot) {
             PendingIntent.getActivity(
+                this,
+                REQUEST_PREVIEW_VD_STAGE,
+                Intent(this, VirtualDisplayStageBridgeActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            null
+        }
+        val tap = when {
+            content.kind == ExecutionNotificationContent.Kind.BACKGROUND_COMMANDS -> PendingIntent.getActivity(
                 this, REQUEST_OPEN_TERMINAL,
                 Intent(this, MainActivity::class.java)
                     .setAction(MainActivity.ACTION_OPEN_TERMINAL)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-        } else {
-            open
+            previewStage != null -> previewStage
+            else -> open
         }
         val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -258,14 +269,8 @@ internal class AgentExecutionService : Service() {
         when (content.kind) {
             ExecutionNotificationContent.Kind.AGENT_RUN -> {
                 if (vdActiveSnapshot) {
-                    val previewStage = PendingIntent.getService(
-                        this,
-                        REQUEST_PREVIEW_VD_STAGE,
-                        Intent(this, AgentExecutionService::class.java).setAction(ACTION_OPEN_VIRTUAL_DISPLAY_STAGE),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
                     builder
-                        .addAction(0, getString(R.string.execution_action_virtual_screen), previewStage)
+                        .addAction(0, getString(R.string.execution_action_open_chat), open)
                         .addAction(0, getString(R.string.execution_action_stop), stop)
                 } else {
                     builder
@@ -436,6 +441,10 @@ internal class AgentExecutionService : Service() {
         fun supportsLiveUpdate(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
 
         @Volatile internal var onOpenVirtualDisplayStage: (() -> Unit)? = null
+
+        internal fun requestOpenVirtualDisplayStage() {
+            onOpenVirtualDisplayStage?.invoke()
+        }
         /** 当前前台正停留在模型对话页时对应的会话 ID（不在前台或切到其他页时为 null）。 */
         @Volatile internal var activeModelConversationId: String? = null
         /** 当前前台正停留在 OpenClaw 对话页时对应的 sessionKey（不在前台或切到其他页时为 null）。 */

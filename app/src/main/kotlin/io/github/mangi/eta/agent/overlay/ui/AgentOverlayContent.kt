@@ -147,8 +147,8 @@ internal fun AgentOverlayGlow(
         VirtualDisplayMaterializeOverlay(snapshot = virtualDisplay, corners = corners)
         return
     }
-    // 后台虚拟屏激活时，物理屏幕属于用户，不绘制四边流光。
-    if (virtualDisplay.active) return
+    // 后台虚拟屏激活或正在准备拉起时，物理屏幕属于用户，不绘制四边流光。
+    if (virtualDisplay.active || virtualDisplay.preparing) return
     val phase = state.phase
     if (phase != AgentOverlayPhase.RUNNING && phase != AgentOverlayPhase.PAUSED) return
     val running = phase == AgentOverlayPhase.RUNNING

@@ -370,7 +370,8 @@ class AgentExecutionServiceTest {
         val controller = Robolectric.buildService(AgentExecutionService::class.java).create()
         try {
             val notification = requireNotNull(shadowOf(controller.get()).lastForegroundNotification)
-            assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
+            assertLiveUpdateEligible(notification)
+            assertTrue(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
             assertEquals(
                 "美团 · ${context.getString(R.string.overlay_reasoning)}",
                 notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
@@ -379,19 +380,39 @@ class AgentExecutionServiceTest {
                 "正在虚拟屏中分析美团页面结构",
                 notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             )
+            val fallbackContent = ExecutionNotificationContent.of(
+                resources = context.resources,
+                status = AgentOverlayStatus.Reasoning,
+                taskCount = 1,
+                taskTitle = "",
+                detailText = "",
+                virtualDisplayActive = true,
+                virtualDisplayAppName = "美团",
+            )
+            assertEquals(
+                "美团 · ${context.getString(R.string.overlay_reasoning)}",
+                fallbackContent.title,
+            )
+            assertEquals(
+                context.getString(R.string.overlay_reasoning),
+                fallbackContent.text,
+            )
             assertEquals(
                 context.getString(R.string.overlay_reasoning),
                 notification.extras.getString("android.shortCriticalText"),
             )
             assertEquals(
                 listOf(
-                    context.getString(R.string.execution_action_virtual_screen),
+                    context.getString(R.string.execution_action_open_chat),
                     context.getString(R.string.execution_action_stop),
                 ),
                 notification.actions.map { it.title.toString() },
             )
-            val previewActionIntent = shadowOf(notification.actions[0].actionIntent).savedIntent
-            assertEquals(AgentExecutionService.ACTION_OPEN_VIRTUAL_DISPLAY_STAGE, previewActionIntent.action)
+            val cardTapIntent = shadowOf(notification.contentIntent).savedIntent
+            assertEquals(VirtualDisplayStageBridgeActivity::class.java.name, cardTapIntent.component?.className)
+            val openChatIntent = shadowOf(notification.actions[0].actionIntent).savedIntent
+            assertEquals(MainActivity.ACTION_OPEN_CONVERSATION_ID, openChatIntent.action)
+            assertEquals("conv-vd", openChatIntent.getStringExtra(MainActivity.EXTRA_CONVERSATION_ID))
         } finally {
             AgentExecutionService.release(leaseId)
             shadowOf(Looper.getMainLooper()).idle()
